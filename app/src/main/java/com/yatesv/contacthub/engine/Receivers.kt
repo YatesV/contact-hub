@@ -37,7 +37,7 @@ class ActionReceiver : BroadcastReceiver() {
             }
             CALL -> intent.getStringExtra("n")?.takeIf { it.isNotBlank() }?.let { CallManager.place(ctx, it) }
             ANSWER -> CallManager.answer()
-            DECLINE -> CallManager.hangup()
+            DECLINE, HANGUP -> CallManager.hangup()
             AUTO_REPLY -> {
                 Hub.settings.update { it.copy(autoReplyOn = !it.autoReplyOn) }
                 val pending = goAsync()
@@ -53,6 +53,7 @@ class ActionReceiver : BroadcastReceiver() {
         const val ANSWER = "com.yatesv.contacthub.ANSWER"
         const val CALL = "com.yatesv.contacthub.CALL"
         const val DECLINE = "com.yatesv.contacthub.DECLINE"
+        const val HANGUP = "com.yatesv.contacthub.HANGUP"
         const val AUTO_REPLY = "com.yatesv.contacthub.AUTO_REPLY"
         const val COPY = "com.yatesv.contacthub.COPY_CODE"
 

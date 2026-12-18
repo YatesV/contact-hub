@@ -20,6 +20,7 @@ object Notifier {
     const val CH_MESSAGES = "messages"
     const val CH_PRIORITY = "priority"
     const val CH_CALLS = "calls"
+    const val CH_ONGOING = "ongoing_call"
     const val CH_STATUS = "status"
     const val KEY_REPLY = "reply_text"
 
@@ -32,6 +33,12 @@ object Notifier {
         })
         nm.createNotificationChannel(NotificationChannel(CH_CALLS, "Incoming calls", NotificationManager.IMPORTANCE_HIGH).apply {
             setSound(null, null)
+        })
+        // Not high importance: shows in the shade + status bar without popping up or making noise
+        nm.createNotificationChannel(NotificationChannel(CH_ONGOING, "Ongoing call", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = "Shows while you're in a call. Tap it to go back to the call screen."
+            setSound(null, null); enableVibration(false); setShowBadge(false)
+            lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
         })
         nm.createNotificationChannel(NotificationChannel(CH_STATUS, "App status", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
     }

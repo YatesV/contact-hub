@@ -125,7 +125,14 @@ object CallManager {
         )
         refreshRoutes()
         ui.value?.let { if (it.connectedAt > 0 && it.number.isNotBlank()) lastConnected = it.number to it.connectedAt }
-        service?.let { svc -> if (st == Call.STATE_RINGING) showRinging(svc, number) else NotificationManagerCompat.from(svc).cancel(NOTIF_ID) }
+        service?.let { svc ->
+            when (st) {
+                Call.STATE_RINGING -> showRinging(svc, number)
+                Call.STATE_DIALING, Call.STATE_CONNECTING, Call.STATE_ACTIVE, Call.STATE_HOLDING, Call.STATE_PULLING_CALL ->
+                    ui.value?.let { showOngoing(svc, it) }
+                else -> NotificationManagerCompat.from(svc).cancel(NOTIF_ID)
+            }
+        }
         if (st == Call.STATE_DISCONNECTED && calls.none { it.state != Call.STATE_DISCONNECTED }) {
             ui.value = null; service?.let { NotificationManagerCompat.from(it).cancel(NOTIF_ID) }
         }
@@ -269,6 +276,50 @@ object CallManager {
                 action(ActionReceiver.DECLINE), action(ActionReceiver.ANSWER)))
             .build()
         runCatching { NotificationManagerCompat.from(ctx).notify(NOTIF_ID, n) }
+    }
+
+    /**
+     * "In a call" notification while a call is going: can't be swiped away, tap it to go back to the call screen,
+     * shows the call timer and a Hang up button. Same ID as the ringing one, so answering turns one into the other.
+     */
+    private fun showOngoing(ctx: Context, c: CallUi) {
+        val name = when {
+            c.participants.size > 1 -> "Conference call (${c.participants.size})"
+            c.number.isBlank() -> "Unknown caller"
+            else -> Hub.contacts.cached(c.number)?.name ?: com.yatesv.contacthub.data.Phone.pretty(c.number)
+        }
+        val open = PendingIntent.getActivity(ctx, 2, Intent(ctx, CallActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val hangUp = PendingIntent.getBroadcast(ctx, ActionReceiver.HANGUP.hashCode(),
+            Intent(ctx, ActionReceiver::class.java).setAction(ActionReceiver.HANGUP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val status = when {
+            c.onHold -> "On hold"
+            c.state == Call.STATE_DIALING || c.state == Call.STATE_CONNECTING -> "Calling…"
+            c.muted -> "In a call · Muted"
+            else -> "In a call"
+        }
+        val b = NotificationCompat.Builder(ctx, Notifier.CH_ONGOING)
+            .setSmallIcon(R.drawable.ic_tile)
+            .setContentTitle(name)
+            .setContentText(status)
+            .setOngoing(true)              // Android 14+: CallStyle + ongoing = can't be swiped away
+            .setAutoCancel(false)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setContentIntent(open)
+            // Android requires call-style notifications to have a full-screen intent (or a foreground service).
+            // The ongoing channel isn't high importance, so this never pops the call screen open by itself.
+            .setFullScreenIntent(open, false)
+            .setStyle(NotificationCompat.CallStyle.forOngoingCall(Person.Builder().setName(name).setImportant(true).build(), hangUp))
+        if (c.connectedAt > 0 && !c.onHold) b.setWhen(c.connectedAt).setShowWhen(true).setUsesChronometer(true)
+        else b.setShowWhen(false).setUsesChronometer(false)
+        runCatching { NotificationManagerCompat.from(ctx).notify(NOTIF_ID, b.build()) }
+            .onFailure { com.yatesv.contacthub.data.HubLog.w("Calls", "ongoing call notification failed", it) }
     }
 
     fun place(ctx: Context, number: String, video: Boolean = false) {

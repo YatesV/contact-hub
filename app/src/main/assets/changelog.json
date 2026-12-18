@@ -3,6 +3,15 @@
   "updates": [
     {
       "build": "next",
+      "date": "2026-12-18T02:00",
+      "title": "In-call notification",
+      "notes": [
+        "While you're in a call, an \"In a call\" notification stays in your notifications and status bar. It can't be swiped away, and tapping it takes you back to the call screen",
+        "It shows who you're talking to, the call timer, whether you're on hold or muted, and a Hang up button"
+      ]
+    },
+    {
+      "build": 48,
       "date": "2026-11-23T00:30",
       "title": "Big update: fixes, photo viewer, delivery reports, bubbles",
       "notes": [

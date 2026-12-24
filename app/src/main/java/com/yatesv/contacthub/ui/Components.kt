@@ -189,3 +189,23 @@ fun shortTime(ms: Long, now: Long = System.currentTimeMillis()): String {
 }
 
 fun fullTime(ms: Long): String = java.text.SimpleDateFormat("EEE, MMM d · h:mm a", java.util.Locale.getDefault()).format(java.util.Date(ms))
+
+/** Rows slide and fade into place when the list changes (added, removed, reordered), using the app's motion curve. */
+@Composable
+fun androidx.compose.foundation.lazy.LazyItemScope.listItemMotion(): Modifier =
+    if (!Motion.enabled()) Modifier
+    else Modifier.animateItem(fadeInSpec = Motion.spec(), fadeOutSpec = Motion.spec(), placementSpec = Motion.spec(Motion.Cat.MENUS))
+
+/** The same thing on two screens (search bar → search page): it morphs between them during the screen change. */
+@OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+@Composable
+fun Modifier.sharedBox(key: String): Modifier {
+    val shared = LocalSharedScope.current
+    val screen = LocalScreenScope.current
+    if (shared == null || screen == null || !Motion.enabled()) return this
+    return with(shared) {
+        this@sharedBox.sharedBounds(rememberSharedContentState(key), screen,
+            boundsTransform = { _, _ -> Motion.spec(Motion.Cat.PAGES) },
+            resizeMode = androidx.compose.animation.SharedTransitionScope.ResizeMode.RemeasureToBounds)
+    }
+}

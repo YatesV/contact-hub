@@ -5,6 +5,9 @@ import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
@@ -65,7 +69,7 @@ fun DialerScreen() {
     val roleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { isDefault = isDefaultDialer(ctx) }
     LaunchedEffect(DialerState.number) { if (DialerState.number.isNotEmpty()) tab = 0 }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Spacer(Modifier.height(36.dp))
         var defaultClosed by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
         if (!isDefault && !defaultClosed) Banner("Orbit isn't your default phone app yet, so it can't show its call screen or block numbers.", "Set default", {
@@ -99,8 +103,8 @@ private fun KeypadTab() {
 
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-            items(matches) { c ->
-                Row(Modifier.fillMaxWidth().clickable { DialerState.number = c.number }.padding(horizontal = 20.dp, vertical = 8.dp),
+            items(matches, key = { Phone.norm(it.number) }) { c ->
+                Row(listItemMotion().fillMaxWidth().clickable { DialerState.number = c.number }.padding(horizontal = 20.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Avatar(c.name, c.photo, 36.dp); Spacer(Modifier.width(12.dp))
                     Column { Text(c.name); Text(Phone.pretty(c.number), style = MaterialTheme.typography.bodySmall) }
@@ -117,9 +121,11 @@ private fun KeypadTab() {
         Text(name ?: " ", color = MaterialTheme.colorScheme.primary)
         com.yatesv.contacthub.phone.Keypad { DialerState.number += it }
         Spacer(Modifier.height(8.dp))
+        val callSrc = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
         FloatingActionButton({
             if (DialerState.number.isNotBlank()) { CallManager.place(ctx, DialerState.number); DialerState.number = "" }
-        }, Modifier.size(72.dp), containerColor = androidx.compose.ui.graphics.Color(0xFF43A047)) {
+        }, Modifier.size(72.dp).then(pressScaleModifier(callSrc)), shape = CircleShape, interactionSource = callSrc,
+            containerColor = androidx.compose.ui.graphics.Color(0xFF43A047)) {
             Icon(Icons.Default.Call, "Call", tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(32.dp))
         }
         Spacer(Modifier.height(16.dp))
@@ -156,7 +162,7 @@ private fun RecentsTab() {
         LazyColumn(Modifier.fillMaxSize().then(sp.modifier), state = sp.state, userScrollEnabled = sp.native) {
             items(groups, key = { it.first().id }) { g ->
                 val c = g.first()
-                CallRow(c, count = g.size, onClick = { CallManager.place(ctx, c.number) }, onLong = { options = c; optionsGroup = g })
+                Box(listItemMotion()) { CallRow(c, count = g.size, onClick = { CallManager.place(ctx, c.number) }, onLong = { options = c; optionsGroup = g }) }
             }
         }
     }
@@ -199,8 +205,16 @@ private fun FavoritesTab() {
     if (favs.isEmpty()) EmptyState(Icons.Default.Call, "No favorites", "Star contacts or mark them as priority to see them here.")
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         items(favs, key = { it.id }) { c ->
-            SettingRow(c.name, Phone.pretty(c.number), onClick = { CallManager.place(ctx, c.number) }) {
-                TextButton({ Nav.go(Screen.Contact(c.number)) }) { Text("Info") }
+            Row(listItemMotion().fillMaxWidth().clickable { CallManager.place(ctx, c.number) }.padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Avatar(c.name, c.photo, 48.dp, sharedKey = Phone.convKey(listOf(c.number)))
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(c.name, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text(Phone.pretty(c.number), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                IconButton({ Nav.go(Screen.Contact(c.number)) }) { Icon(Icons.Default.Info, "Contact info", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                IconButton({ CallManager.place(ctx, c.number) }) { Icon(Icons.Default.Call, "Call", tint = androidx.compose.ui.graphics.Color(0xFF43A047)) }
             }
         }
     }

@@ -161,7 +161,7 @@ fun ContactsScreen() {
                         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             favorites.forEach { c ->
                                 Column(Modifier.width(72.dp).clickable { Nav.go(Screen.Contact(c.number)) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Avatar(c.name, c.photo, 60.dp)
+                                    Avatar(c.name, c.photo, 60.dp, sharedKey = Phone.convKey(listOf(c.number)))
                                     Text(c.name.substringBefore(' '), maxLines = 1, style = MaterialTheme.typography.labelMedium)
                                 }
                             }
@@ -169,10 +169,12 @@ fun ContactsScreen() {
                     }
                     item { SectionTitle("All contacts") }
                 }
+                val stripKeys = if (favorites.isNotEmpty() && q.isBlank() && groupFilter.isBlank()) favorites.map { Phone.convKey(listOf(it.number)) }.toSet() else emptySet()
                 items(shown, key = { it.id }) { c ->
-                    Row(Modifier.fillMaxWidth().clickable { Nav.go(Screen.Contact(c.number)) }.padding(horizontal = 16.dp, vertical = 10.dp),
+                    val avatarKey = Phone.convKey(listOf(c.number)).takeIf { it !in stripKeys }
+                    Row(listItemMotion().fillMaxWidth().clickable { Nav.go(Screen.Contact(c.number)) }.padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(c.name, c.photo, 44.dp)
+                        Avatar(c.name, c.photo, 44.dp, sharedKey = avatarKey)
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
                             Text(c.name)
@@ -259,7 +261,7 @@ fun ContactScreen(number: String) {
                         modifier = Modifier.graphicsLayer { scaleX = 1f - shrink; scaleY = 1f - shrink; alpha = 1f - shrink; translationY = scroll.value * 0.3f })
                     Spacer(Modifier.height(12.dp))
                     Text(name, style = MaterialTheme.typography.headlineMedium)
-                    Text(Phone.pretty(number), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (name != Phone.pretty(number)) Text(Phone.pretty(number), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (member != null && member.place.isNotBlank()) Text("📍 ${member.place}", style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp))
                     Spacer(Modifier.height(16.dp))

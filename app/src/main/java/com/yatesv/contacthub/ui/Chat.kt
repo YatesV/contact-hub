@@ -533,7 +533,7 @@ fun ChatScreen(key: String, onBack: () -> Unit = { Nav.back() }) {
                 val replyMax = maxReveal * 1.3f
                 val liveMsgs by androidx.compose.runtime.rememberUpdatedState(msgs)
                 val sp = rememberSpeedScroll(settings.scrollSpeed, reverseLayout = true, state = listState)
-                LazyColumn(Modifier.weight(1f).fillMaxWidth().then(sp.modifier).pointerInput(Unit) {
+                LazyColumn(Modifier.weight(1f).fillMaxWidth().dragKeyboardClosed().then(sp.modifier).pointerInput(Unit) {
                     // Drag left: peek at times. Drag a message right: reply to it.
                     var target: String? = null
                     var total = 0f
@@ -966,10 +966,10 @@ internal fun Bubble(
                 m.attachments.forEach { a ->
                     when {
                         a.mime.startsWith("audio") -> AudioAttachment(a.uri, fg)
-                        a.mime.startsWith("video") -> VideoAttachment(a.uri, a.mime) { MediaViewer.show(a) }
+                        a.mime.startsWith("video") -> Box(Modifier.mediaBounds(a.uri)) { VideoAttachment(a.uri, a.mime) { MediaViewer.show(a) } }
                         // Min height so the chat doesn't jump while the photo loads; tap = full screen in Orbit
                         a.mime.startsWith("image") -> AsyncImage(a.uri, "Photo", Modifier.widthIn(min = 120.dp, max = 300.dp).heightIn(min = 140.dp, max = 340.dp)
-                            .clickable { MediaViewer.show(a) },
+                            .mediaBounds(a.uri).clickable { MediaViewer.show(a) },
                             contentScale = ContentScale.Crop)
                         // Contact cards, PDFs and other files: a tappable row instead of a broken picture
                         else -> Row(Modifier.clickable {

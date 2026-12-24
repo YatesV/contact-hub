@@ -87,7 +87,9 @@ object Nav {
     /** true = last move went deeper (slide in from the right), false = went back. */
     var forward by mutableStateOf(true)
     /** A back swipe is scrubbing the screen transition: slides track the finger 1:1 (linear) instead of springing. */
-    var backSwipe = false
+    var backSwipe by mutableStateOf(false)
+    /** Which back swipe is current; an older one finishing late must not clear a newer one's flag. */
+    var backGen = 0
     fun go(s: Screen) { forward = true; stack.add(s) }
     /** Open a chat scrolled to one message (from Search / Starred): msg key, text and time to find it by. */
     data class Jump(val msgKey: String, val body: String, val date: Long)
@@ -249,30 +251,33 @@ fun AppRoot() {
     // Screen changes run on a seekable transition so the back gesture can scrub it: while your finger
     // moves, the current screen slides away and the one underneath follows; let go early to cancel.
     val screens = androidx.compose.runtime.remember { androidx.compose.animation.core.SeekableTransitionState(Nav.top) }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
     androidx.activity.compose.PredictiveBackHandler(Nav.stack.size > 1) { progress ->
         val from = Nav.top
         val to = Nav.stack.getOrNull(Nav.stack.lastIndex - 1)
         if (to == null || !Motion.enabled(s)) { progress.collect {}; Nav.back(); return@PredictiveBackHandler }
+        val gen = ++Nav.backGen
         val wasForward = Nav.forward
         Nav.backSwipe = true
         try {
             Nav.forward = false
             progress.collect { e -> screens.seekTo(e.progress, targetState = to) }
-            // Let go: finish going back from wherever the finger left it
+            // Let go: go back. The effect below slides the rest of the way from wherever the finger left it.
             if (Nav.top == from) Nav.back()
-            screens.animateTo(Nav.top)
         } catch (e: kotlin.coroutines.cancellation.CancellationException) {
-            // Gesture cancelled: slide back to where we were (this coroutine is cancelled, so run it outside)
-            Nav.forward = wasForward
-            scope.launch { runCatching { screens.animateTo(from) }; Nav.backSwipe = false }
+            // Gesture cancelled (let go early, or a new swipe started): stay put. The effect below
+            // slides back to whatever Nav.top really is, so the screen can never disagree with the stack.
+            if (Nav.top == from) Nav.forward = wasForward
             throw e
         } finally {
-            if (screens.currentState == screens.targetState) Nav.backSwipe = false
+            if (gen == Nav.backGen) Nav.backSwipe = false
         }
     }
-    androidx.compose.runtime.LaunchedEffect(Nav.top) {
-        if (!Nav.backSwipe && screens.targetState != Nav.top) screens.animateTo(Nav.top)
+    // The shown screen always settles on Nav.top: after a swipe ends (either way), after a tap on
+    // back, and if an animation was interrupted halfway. Runs here, not in the gesture, so cancelling
+    // a gesture can't strand the transition on the wrong screen.
+    androidx.compose.runtime.LaunchedEffect(Nav.top, Nav.backSwipe) {
+        if (!Nav.backSwipe && (screens.targetState != Nav.top || screens.currentState != Nav.top))
+            runCatching { screens.animateTo(Nav.top) }.onFailure { if (it is kotlin.coroutines.cancellation.CancellationException) throw it; screens.snapTo(Nav.top) }
     }
     val screensTransition = androidx.compose.animation.core.rememberTransition(screens, label = "screens")
     AppOpenFold(enabled = s.transition == "fold" && Motion.enabled(s), intensity = s.foldIntensity) {

@@ -3,6 +3,14 @@
   "updates": [
     {
       "build": "next",
+      "date": "2026-12-25T00:00",
+      "title": "Fix: going back",
+      "notes": [
+        "Fixed: going back sometimes left the chat on screen, and the next back closed Orbit. This happened most when going back to the inbox or swiping back twice quickly"
+      ]
+    },
+    {
+      "build": 52,
       "date": "2026-12-24T12:00",
       "title": "Smoother animations & UI polish",
       "notes": [

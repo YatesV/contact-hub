@@ -86,6 +86,8 @@ object Nav {
     var openHiddenAfterUnlock = false
     /** true = last move went deeper (slide in from the right), false = went back. */
     var forward by mutableStateOf(true)
+    /** A back swipe is scrubbing the screen transition: slides track the finger 1:1 (linear) instead of springing. */
+    var backSwipe = false
     fun go(s: Screen) { forward = true; stack.add(s) }
     /** Open a chat scrolled to one message (from Search / Starred): msg key, text and time to find it by. */
     data class Jump(val msgKey: String, val body: String, val date: Long)
@@ -231,6 +233,9 @@ private fun Uri.getQueryParameterSafe(k: String): String? =
 
 const val SETUP_VERSION = 3
 
+/** Length of the screen slide while a back swipe scrubs it (the finger sets the position, this sets the finish). */
+const val BACK_SWIPE_MS = 320
+
 /** Lets photos fly between screens (shared element transitions). */
 @OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
 val LocalSharedScope = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.animation.SharedTransitionScope?> { null }
@@ -239,9 +244,37 @@ val LocalScreenScope = androidx.compose.runtime.staticCompositionLocalOf<android
 @OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
 @Composable
 fun AppRoot() {
-    BackHandler(Nav.stack.size > 1) { Nav.back() }
     val s by Hub.settings.flow.collectAsState()
     val effect by Effects.current.collectAsState()
+    // Screen changes run on a seekable transition so the back gesture can scrub it: while your finger
+    // moves, the current screen slides away and the one underneath follows; let go early to cancel.
+    val screens = androidx.compose.runtime.remember { androidx.compose.animation.core.SeekableTransitionState(Nav.top) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    androidx.activity.compose.PredictiveBackHandler(Nav.stack.size > 1) { progress ->
+        val from = Nav.top
+        val to = Nav.stack.getOrNull(Nav.stack.lastIndex - 1)
+        if (to == null || !Motion.enabled(s)) { progress.collect {}; Nav.back(); return@PredictiveBackHandler }
+        val wasForward = Nav.forward
+        Nav.backSwipe = true
+        try {
+            Nav.forward = false
+            progress.collect { e -> screens.seekTo(e.progress, targetState = to) }
+            // Let go: finish going back from wherever the finger left it
+            if (Nav.top == from) Nav.back()
+            screens.animateTo(Nav.top)
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            // Gesture cancelled: slide back to where we were (this coroutine is cancelled, so run it outside)
+            Nav.forward = wasForward
+            scope.launch { runCatching { screens.animateTo(from) }; Nav.backSwipe = false }
+            throw e
+        } finally {
+            if (screens.currentState == screens.targetState) Nav.backSwipe = false
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(Nav.top) {
+        if (!Nav.backSwipe && screens.targetState != Nav.top) screens.animateTo(Nav.top)
+    }
+    val screensTransition = androidx.compose.animation.core.rememberTransition(screens, label = "screens")
     AppOpenFold(enabled = s.transition == "fold" && Motion.enabled(s), intensity = s.foldIntensity) {
     // Shared elements (flying avatars) need the root placed once first. A chat opened as the very
     // first screen (notification tap on cold start, app unlock, widget, smsto: link) would otherwise
@@ -249,10 +282,8 @@ fun AppRoot() {
     var sharedReady by androidx.compose.runtime.remember { mutableStateOf(false) }
     androidx.compose.animation.SharedTransitionLayout(Modifier.fillMaxSize().onPlaced { if (!sharedReady) sharedReady = true }) {
     val shared = this
-    AnimatedContent(
-        targetState = Nav.top,
+    screensTransition.AnimatedContent(
         transitionSpec = { screenTransition(s, Nav.forward) },
-        label = "screens",
         modifier = Modifier.fillMaxSize(),
     ) { top ->
         androidx.compose.runtime.CompositionLocalProvider(LocalSharedScope provides (if (sharedReady) shared else null), LocalScreenScope provides this) {
@@ -289,14 +320,17 @@ fun AppRoot() {
 private fun AnimatedContentTransitionScope<Screen>.screenTransition(s: com.yatesv.contacthub.data.Settings, forward: Boolean): ContentTransform {
     if (!Motion.enabled(s)) return fadeIn(snap()) togetherWith fadeOut(snap())
     val p = Motion.params(s)
+    // A back swipe scrubs the transition, so it must be linear: the screen stays exactly under your finger
+    val swipe = Nav.backSwipe
+    fun <T> lin() = androidx.compose.animation.core.tween<T>(BACK_SWIPE_MS, easing = androidx.compose.animation.core.LinearEasing)
     // Pages shouldn't wobble sideways, so slides use a calmer version of the spring
-    val offset: androidx.compose.animation.core.FiniteAnimationSpec<IntOffset> = p?.let { spring(it.damping.coerceAtLeast(0.9f), it.stiffness) } ?: Motion.spec(Motion.Cat.PAGES, s)
-    val fade: androidx.compose.animation.core.FiniteAnimationSpec<Float> = p?.let { spring(1f, it.stiffness) } ?: Motion.spec(Motion.Cat.PAGES, s)
-    val scale: androidx.compose.animation.core.FiniteAnimationSpec<Float> = Motion.spec(Motion.Cat.PAGES, s)
+    val offset: androidx.compose.animation.core.FiniteAnimationSpec<IntOffset> = if (swipe) lin() else p?.let { spring(it.damping.coerceAtLeast(0.9f), it.stiffness) } ?: Motion.spec(Motion.Cat.PAGES, s)
+    val fade: androidx.compose.animation.core.FiniteAnimationSpec<Float> = if (swipe) lin() else p?.let { spring(1f, it.stiffness) } ?: Motion.spec(Motion.Cat.PAGES, s)
+    val scale: androidx.compose.animation.core.FiniteAnimationSpec<Float> = if (swipe) lin() else Motion.spec(Motion.Cat.PAGES, s)
     return when (s.transition) {
         // Fold: the fade here gives the timing + see-through; the 3D tilt + blur is added per-screen by Modifier.foldScreen
         "fold" -> {
-            val f = androidx.compose.animation.core.tween<Float>(FOLD_DURATION_MS, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+            val f = androidx.compose.animation.core.tween<Float>(FOLD_DURATION_MS, easing = if (swipe) androidx.compose.animation.core.LinearEasing else androidx.compose.animation.core.FastOutSlowInEasing)
             (fadeIn(f) togetherWith fadeOut(f)).apply { targetContentZIndex = if (forward) 1f else 0f }
         }
         "fade" -> fadeIn(fade) togetherWith fadeOut(fade)

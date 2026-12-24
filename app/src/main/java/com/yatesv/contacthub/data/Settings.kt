@@ -97,6 +97,8 @@ data class Settings(
     val haptics: Boolean = true,
     val screenEffects: Boolean = false,
     val sendSound: Boolean = false,
+    /** Drag a finger down through a chat to pull the keyboard closed (iMessage-style). */
+    val keyboardDrag: Boolean = true,
     val animatedReactions: Boolean = false,
 
     // Accounts & updates
@@ -127,7 +129,7 @@ data class Settings(
         put("translateTo", translateTo); put("birthdayReminders", birthdayReminders); put("panicShake", panicShake); put("mockMapStyle", mockMapStyle); put("backupDaily", backupDaily); put("lastBackup", lastBackup); put("onboarded", onboarded)
         put("motion", motion); put("springDamping", springDamping.toDouble()); put("springStiffness", springStiffness.toDouble())
         put("curvePoints", curvePoints); put("curveDuration", curveDuration); put("transition", transition); put("foldIntensity", foldIntensity.toDouble()); put("scrollSpeed", scrollSpeed.toDouble()); put("menuStyle", menuStyle); put("haptics", haptics); put("screenEffects", screenEffects)
-        put("sendSound", sendSound); put("animatedReactions", animatedReactions); put("driveUri", driveUri)
+        put("sendSound", sendSound); put("keyboardDrag", keyboardDrag); put("animatedReactions", animatedReactions); put("driveUri", driveUri)
         put("autoUpdate", autoUpdate); put("lastUpdateCheck", lastUpdateCheck); put("setupVersion", setupVersion); put("designVersion", designVersion)
     }
 
@@ -169,7 +171,7 @@ data class Settings(
                 scrollSpeed = j.optDouble("scrollSpeed", d.scrollSpeed.toDouble()).toFloat(),
                 curvePoints = j.optString("curvePoints", d.curvePoints), curveDuration = j.optInt("curveDuration", d.curveDuration),
                 menuStyle = j.optString("menuStyle", d.menuStyle), haptics = j.optBoolean("haptics", true),
-                screenEffects = j.optBoolean("screenEffects", false), sendSound = j.optBoolean("sendSound", false),
+                screenEffects = j.optBoolean("screenEffects", false), sendSound = j.optBoolean("sendSound", false), keyboardDrag = j.optBoolean("keyboardDrag", true),
                 animatedReactions = j.optBoolean("animatedReactions", false), driveUri = j.optString("driveUri", ""),
                 autoUpdate = j.optBoolean("autoUpdate", true), lastUpdateCheck = j.optLong("lastUpdateCheck", 0),
                 setupVersion = j.optInt("setupVersion", 0), designVersion = j.optInt("designVersion", 0),

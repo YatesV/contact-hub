@@ -3,6 +3,21 @@
   "updates": [
     {
       "build": "next",
+      "date": "2026-12-24T12:00",
+      "title": "Smoother animations & UI polish",
+      "notes": [
+        "Swiping back now follows your finger: the screen shrinks away and the one before it shows underneath. Let go early to stay where you were",
+        "In a chat, drag down past the keyboard and it follows your finger closed, like iMessage. You can turn this off in Settings → Motion",
+        "Photos grow out of the chat bubble when you open them, and you can swipe down to send them back",
+        "Search opens straight out of the search bar and now finds people as well as messages, with your words highlighted",
+        "Contact photos morph into the contact page from Contacts and Favorites",
+        "Lists across the app (contacts, recents, favorites, starred, scheduled, search) slide smoothly when things are added or removed",
+        "Phone: round call button, a cleaner Favorites list with call and info buttons, and the keypad screen no longer shows the screen behind it during animations",
+        "Contact page no longer shows the number twice for people who aren't saved"
+      ]
+    },
+    {
+      "build": 50,
       "date": "2026-12-18T02:00",
       "title": "In-call notification",
       "notes": [

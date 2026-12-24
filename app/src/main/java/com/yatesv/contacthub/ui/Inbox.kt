@@ -40,6 +40,8 @@ import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -428,7 +430,7 @@ private fun SwipeRow(r: ConvRow, left: String, right: String, content: @Composab
 /** Search field that opens full search (sits under the big title, like a phone's own apps). */
 @Composable
 fun SearchPill(onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp))
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).sharedBox("search").clip(RoundedCornerShape(12.dp))
         .background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Default.Search, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -549,7 +551,7 @@ fun NewChatScreen() {
             }
             LazyColumn {
                 items(matches, key = { it.id.toString() + it.number }) { c ->
-                    Row(Modifier.fillMaxWidth().clickable {
+                    Row(listItemMotion().fillMaxWidth().clickable {
                         picked = picked + (c.name to c.number); query = ""
                     }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Avatar(c.name, c.photo, 44.dp)
@@ -578,16 +580,91 @@ fun SearchScreen() {
             .map { Triple(it.convKey, "", com.yatesv.contacthub.data.Msg("l:${it.id}", it.body, it.date, it.outgoing)) }
         hits = (sms + local).sortedByDescending { it.third.date }
     }
+    // People whose name or number matches: tap to jump straight into the chat
+    var people by remember { mutableStateOf(listOf<com.yatesv.contacthub.data.ContactInfo>()) }
+    LaunchedEffect(q) {
+        val digits = q.filter { it.isDigit() }
+        people = if (q.isBlank()) emptyList() else runCatching { Hub.contacts.all() }.getOrDefault(emptyList())
+            .filter { it.name.contains(q, true) || (digits.length >= 3 && Phone.norm(it.number).contains(digits)) }
+            .distinctBy { Phone.norm(it.number) }.take(8)
+    }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    // Keyboard up as soon as the page opens (after the search bar has morphed into place)
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(if (Motion.enabled()) 250 else 0); runCatching { focus.requestFocus() } }
     Scaffold(topBar = {
         TopAppBar(title = {
-            OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Search messages") })
+            androidx.compose.material3.TextField(q, { q = it },
+                Modifier.fillMaxWidth().padding(end = 12.dp).sharedBox("search").focusRequester(focus), singleLine = true,
+                placeholder = { Text("Search messages and people", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                leadingIcon = { Icon(Icons.Default.Search, null) },
+                trailingIcon = { if (q.isNotEmpty()) IconButton({ q = "" }) { Icon(Icons.Default.Close, "Clear") } },
+                shape = RoundedCornerShape(12.dp),
+                colors = androidx.compose.material3.TextFieldDefaults.colors(
+                    focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent, unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh))
         }, navigationIcon = { IconButton({ Nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } })
     }) { pad ->
-        LazyColumn(Modifier.padding(pad)) {
-            items(hits, key = { it.first + "|" + it.third.key }) { (key, _, m) ->
-                SettingRow(InboxData.nameFor(key, Phone.addresses(key), null, null), "${if (m.outgoing) "You: " else ""}${m.body}",
-                    onClick = { Nav.openAt(key, m.key, m.body, m.date) }) { Text(shortTime(m.date), style = MaterialTheme.typography.labelSmall) }
+        when {
+            q.length < 2 && people.isEmpty() -> Box(Modifier.padding(pad)) { EmptyState(Icons.Default.Search, "Search Orbit", "Find any text, link or person.") }
+            q.length >= 2 && hits.isEmpty() && people.isEmpty() -> Box(Modifier.padding(pad)) { EmptyState(Icons.Default.Search, "No results", "Nothing matches \u201c$q\u201d.") }
+        }
+        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+            if (people.isNotEmpty()) {
+                item(key = "people-title") { SectionTitle("People", listItemMotion()) }
+                items(people, key = { "p:" + Phone.norm(it.number) }) { c ->
+                    Row(listItemMotion().fillMaxWidth().clickable { Nav.go(Screen.Chat(Phone.convKey(listOf(c.number)))) }
+                        .padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(c.name, c.photo, 40.dp)
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(highlight(c.name, q), maxLines = 1)
+                            Text(Phone.pretty(c.number), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
             }
+            if (hits.isNotEmpty()) item(key = "msgs-title") { SectionTitle("Messages · ${hits.size}", listItemMotion()) }
+            items(hits, key = { it.first + "|" + it.third.key }) { (key, _, m) ->
+                val addrs = Phone.addresses(key)
+                val who = InboxData.nameFor(key, addrs, null, null)
+                Row(listItemMotion().fillMaxWidth().clickable { Nav.openAt(key, m.key, m.body, m.date) }
+                    .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
+                    Avatar(who, addrs.singleOrNull()?.let { Hub.contacts.cached(it)?.photo }, 40.dp, group = addrs.size > 1)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(who, style = MaterialTheme.typography.titleSmall, maxLines = 1, modifier = Modifier.weight(1f))
+                            Text(shortTime(m.date), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(highlight((if (m.outgoing) "You: " else "") + snippet(m.body, q), q), style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The part of a long message around the first match, so the match is visible in two lines. */
+fun snippet(body: String, q: String): String {
+    val i = body.indexOf(q, ignoreCase = true)
+    if (i < 40 || q.isBlank()) return body
+    val start = body.lastIndexOf(' ', i - 30).let { if (it < 0) i - 30 else it + 1 }
+    return "\u2026" + body.substring(start)
+}
+
+/** [text] with every match of [q] in bold and the accent color. */
+@Composable
+fun highlight(text: String, q: String): androidx.compose.ui.text.AnnotatedString {
+    val color = MaterialTheme.colorScheme.primary
+    return androidx.compose.ui.text.buildAnnotatedString {
+        append(text)
+        if (q.isBlank()) return@buildAnnotatedString
+        var from = 0
+        while (true) {
+            val i = text.indexOf(q, from, ignoreCase = true).takeIf { it >= 0 } ?: break
+            addStyle(androidx.compose.ui.text.SpanStyle(color = color, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), i, i + q.length)
+            from = i + q.length
         }
     }
 }
@@ -603,9 +680,9 @@ fun StarredScreen() {
         if (starred.isEmpty()) Box(Modifier.padding(pad)) { EmptyState(Icons.Default.Star, "No starred messages", "Long-press a message and tap Star.") }
         LazyColumn(Modifier.padding(pad)) {
             items(starred, key = { it.msgKey }) { s ->
-                SettingRow(InboxData.nameFor(s.convKey, Phone.addresses(s.convKey), null, null), s.body, onClick = { Nav.openAt(s.convKey, s.msgKey, s.body, s.date) }) {
+                Box(listItemMotion()) { SettingRow(InboxData.nameFor(s.convKey, Phone.addresses(s.convKey), null, null), s.body, onClick = { Nav.openAt(s.convKey, s.msgKey, s.body, s.date) }) {
                     TextButton({ scope.launch { Hub.db.dao().unstar(s.msgKey) } }) { Text("Unstar") }
-                }
+                } }
             }
         }
     }
@@ -624,11 +701,11 @@ fun ScheduledScreen() {
         if (list.isEmpty()) Box(Modifier.padding(pad)) { EmptyState(Icons.Default.Schedule, "Nothing scheduled", "In a chat, type a message, tap +, then Schedule message.") }
         LazyColumn(Modifier.padding(pad)) {
             items(list, key = { it.id }) { s ->
-                SettingRow(InboxData.nameFor(s.convKey, Phone.addresses(s.convKey), null, null),
+                Box(listItemMotion()) { SettingRow(InboxData.nameFor(s.convKey, Phone.addresses(s.convKey), null, null),
                     "${fullTime(s.sendAt)}" + Hub.orbit.repeatOf(s.id).let { r -> if (r.isBlank()) "" else " · ${com.yatesv.contacthub.data.Recurring.label(r).lowercase()}" } + "\n${s.body}",
                     onClick = { editing = s }) {
                     TextButton({ scope.launch { Hub.db.dao().deleteScheduled(s.id); Hub.orbit.setRepeat(s.id, "") } }) { Text("Cancel") }
-                }
+                } }
             }
         }
         editing?.let { s ->

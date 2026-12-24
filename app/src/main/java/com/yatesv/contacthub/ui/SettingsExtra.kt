@@ -123,6 +123,7 @@ fun MotionPage() {
         when { s.scrollSpeed <= 1.05f -> "Normal"; s.scrollSpeed >= 2.85f -> "Fastest"; else -> "%.1f×".format(s.scrollSpeed) }) { v ->
         upd { it.copy(scrollSpeed = v) }
     }
+    SwitchRow("Drag keyboard closed", "Drag down through a chat and the keyboard follows your finger", s.keyboardDrag) { v -> upd { it.copy(keyboardDrag = v) } }
     SectionTitle("Extras")
     SwitchRow("Vibration", "Light ticks on send, react, swipe, long-press", s.haptics) { v -> upd { it.copy(haptics = v) }; if (v) Haptics.confirm(view) }
     SwitchRow("Animated reactions", "Reactions pop and wiggle when they appear", s.animatedReactions) { v -> upd { it.copy(animatedReactions = v) } }

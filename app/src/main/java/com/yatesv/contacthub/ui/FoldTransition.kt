@@ -85,7 +85,7 @@ private fun Modifier.applyFold(frame: FoldFrame, withAlpha: Boolean) = graphicsL
 fun Modifier.foldScreen(scope: AnimatedVisibilityScope, forward: Boolean, intensity: Float): Modifier {
     val entering = scope.transition.targetState == EnterExitState.Visible
     val p by scope.transition.animateFloat(
-        transitionSpec = { tween(FOLD_DURATION_MS, easing = FastOutSlowInEasing) },
+        transitionSpec = { tween(FOLD_DURATION_MS, easing = if (Nav.backSwipe) androidx.compose.animation.core.LinearEasing else FastOutSlowInEasing) },
         label = "fold",
     ) { if (it == EnterExitState.Visible) 1f else 0f }
     return this.applyFold(foldFrame(p, forward, entering, intensity), withAlpha = false)

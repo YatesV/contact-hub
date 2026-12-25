@@ -61,6 +61,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -140,23 +142,33 @@ fun PageRow(title: String, value: String? = null, icon: ImageVector? = null, col
  */
 @Composable
 fun ChoiceRow(title: String, options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
-    // Roughly how wide it would be, in dp, with the text size you use
-    val text = LocalDensity.current.fontScale
-    val switcher = options.sumOf { it.second.length } * 7.8f * text + options.size * 24f
-    val room = LocalConfiguration.current.screenWidthDp - 66f
+    // Every option gets the width of the longest one
+    val option = options.maxOf { textWidth(it.second, MaterialTheme.typography.labelLarge) } + 24f
+    val room = rowRoom()
     when {
-        options.size <= 3 && title.length * 8.8f * text + switcher <= room -> Row(
+        options.size <= 3 && textWidth(title, MaterialTheme.typography.bodyLarge) + 10f + option * options.size <= room -> Row(
             Modifier.fillMaxWidth().settingAnchor(title).heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f).padding(end = 10.dp), style = MaterialTheme.typography.bodyLarge)
             Segments(options, selected, Modifier.width(IntrinsicSize.Max), onSelect)
         }
-        options.size <= 4 && options.maxOf { it.second.length } * 7.8f * text + 24f <= room / options.size -> Column(Modifier.fillMaxWidth().settingAnchor(title).padding(horizontal = 16.dp, vertical = 8.dp)) {
+        options.size <= 4 && option * options.size <= room -> Column(Modifier.fillMaxWidth().settingAnchor(title).padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             Segments(options, selected, Modifier.fillMaxWidth().padding(top = 8.dp), onSelect)
         }
         else -> DropRow(title, options, selected, onSelect)
     }
 }
+
+/** How wide [text] really is on one line, in dp, with your font and text size. */
+@Composable
+private fun textWidth(text: String, style: TextStyle): Float {
+    val measure = rememberTextMeasurer(); val density = LocalDensity.current
+    return remember(text, style, density) { measure.measure(text, style, softWrap = false, maxLines = 1).size.width / density.density }
+}
+
+/** The width inside a settings group's row, in dp: the screen without the group's and the row's margins. */
+@Composable
+private fun rowRoom() = LocalConfiguration.current.screenWidthDp - 58f
 
 /** Shows only what's picked; tap for the list. */
 @Composable
@@ -166,7 +178,7 @@ private fun DropRow(title: String, options: List<Pair<String, String>>, selected
     Row(Modifier.fillMaxWidth().settingAnchor(title).clickable(onClickLabel = "Change", role = Role.DropdownList) { open = true }.heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         // A long value goes under the title instead of squeezing it
-        val under = title.length + now.length > 34
+        val under = textWidth(title, MaterialTheme.typography.bodyLarge) + textWidth(now, MaterialTheme.typography.bodyMedium) + 32f > rowRoom()
         Column(Modifier.weight(1f).padding(end = 10.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             if (under) Text(now, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)

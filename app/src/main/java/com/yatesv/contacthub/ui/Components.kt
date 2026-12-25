@@ -94,7 +94,7 @@ fun SettingRow(title: String, subtitle: String? = null, icon: ImageVector? = nul
         Column(Modifier.weight(1f).padding(end = if (trailing != null) 12.dp else 0.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             if (!subtitle.isNullOrBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 6, overflow = TextOverflow.Ellipsis)
         }
         trailing?.invoke()
     }

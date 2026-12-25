@@ -220,243 +220,8 @@ fun ContactsScreen() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ContactScreen(number: String) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val dao = Hub.db.dao()
-    val key = Phone.norm(number)
-    val contact = Hub.contacts.cached(number)
-    val name = contact?.name ?: Phone.pretty(number)
-    val settings by Hub.settings.flow.collectAsState()
-    val members by Hub.l360.members.collectAsState()
-    var extra by remember { mutableStateOf(ContactExtra(key)) }
-    var birthday by remember { mutableStateOf<String?>(null) }
-    var calls by remember { mutableStateOf(emptyList<CallEntry>()) }
-    var media by remember { mutableStateOf(emptyList<Pair<Long, Attachment>>()) }
-    var msgCount by remember { mutableStateOf(0) }
-    var streak by remember { mutableStateOf(0) }
-    var editSocials by remember { mutableStateOf(false) }
-    var editNotes by remember { mutableStateOf(false) }
-    var linkL360 by remember { mutableStateOf(false) }
-    var blocked by remember { mutableStateOf(false) }
-    var refreshing by remember { mutableStateOf(false) }
-    /** Everything has been read once: until then sections don't claim to be empty */
-    var loaded by remember(number) { mutableStateOf(false) }
-
-    LaunchedEffect(number) {
-        blocked = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Hub.contacts.isBlocked(number) }
-        extra = dao.extra(key) ?: ContactExtra(key)
-        birthday = contact?.let { Hub.contacts.birthday(it.id) }
-        calls = Hub.contacts.calls(number)
-        val thread = Hub.sms.threadIdFor(Phone.convKey(listOf(number)))
-        media = runCatching { Hub.sms.media(thread) }.getOrDefault(media)
-        val (count, days) = runCatching { Hub.sms.statsFor(thread) }.getOrElse { com.yatesv.contacthub.data.HubLog.w("Contact", "stats failed", it); 0 to emptySet() }
-        val tz = java.util.TimeZone.getDefault()
-        val now = System.currentTimeMillis()
-        msgCount = count + dao.local(Phone.convKey(listOf(number))).size
-        streak = Stats.streak(days, (now + tz.getOffset(now)) / 86_400_000L)
-        loaded = true
-        // Fresh Life360 info when the page opens
-        if (settings.l360Token.isNotBlank() && settings.l360Enabled && now - Hub.l360.lastSync > 60_000) {
-            refreshing = true; Hub.l360.refresh(settings.l360Token); refreshing = false
-        }
-    }
-    fun save(e: ContactExtra) { extra = e; scope.launch { dao.putExtra(e); Hub.changed() } }
-
-    val member = members.let { Hub.l360.memberFor(number, extra.life360Id) }
-
-    val scroll = rememberScrollState()
-    // The big name has gone under the top bar: show it small up there instead
-    var headerH by remember { androidx.compose.runtime.mutableIntStateOf(Int.MAX_VALUE) }
-    val collapsed by remember { androidx.compose.runtime.derivedStateOf { scroll.value > headerH } }
-    val barColor = MaterialTheme.colorScheme.surfaceContainer
-    Scaffold(topBar = {
-        TopAppBar(title = {
-            androidx.compose.animation.AnimatedVisibility(collapsed,
-                enter = androidx.compose.animation.fadeIn(Motion.spec(Motion.Cat.PAGES)) + androidx.compose.animation.slideInVertically(Motion.spec(Motion.Cat.PAGES)) { it / 2 },
-                exit = androidx.compose.animation.fadeOut(Motion.spec(Motion.Cat.PAGES)) + androidx.compose.animation.slideOutVertically(Motion.spec(Motion.Cat.PAGES)) { it / 2 }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(name, contact?.photo, 32.dp)
-                    Text(name, Modifier.padding(start = 10.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                }
-            }
-        }, navigationIcon = { IconButton({ Nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-            // See-through over the header, filling in as the header scrolls away under it
-            modifier = Modifier.drawBehind { drawRect(barColor, alpha = (scroll.value / headerH.toFloat()).coerceIn(0f, 1f)) },
-            colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
-            actions = {
-                if (contact != null) IconButton({
-                    ctx.startActivity(Intent(Intent.ACTION_EDIT, ContactsContract.Contacts.getLookupUri(contact.id, contact.lookupKey))
-                        .putExtra("finishActivityOnSaveCompleted", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }) { Icon(Icons.Default.Edit, "Edit contact") }
-                else IconButton({
-                    ctx.startActivity(Intent(ContactsContract.Intents.Insert.ACTION).setType(ContactsContract.RawContacts.CONTENT_TYPE)
-                        .putExtra(ContactsContract.Intents.Insert.PHONE, number).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }) { Icon(Icons.Default.PersonAdd, "Save contact") }
-            })
-    }) { pad ->
-        Column(Modifier.padding(bottom = pad.calculateBottomPadding()).fillMaxSize().verticalScroll(scroll)) {
-            // Header: soft tinted backdrop from their photo/color, big photo, name, quick actions
-            Box(Modifier.fillMaxWidth()) {
-                Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(
-                    listOf(memberColor(name).copy(alpha = 0.35f), MaterialTheme.colorScheme.background))))
-                if (contact?.photo != null) AsyncImage(contact.photo, null, Modifier.matchParentSize().blur(40.dp).graphicsLayer { alpha = 0.35f },
-                    contentScale = ContentScale.Crop)
-                Column(Modifier.fillMaxWidth().padding(top = pad.calculateTopPadding() + 8.dp, bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    // Photo shrinks and fades a little as you scroll down
-                    val shrink = (scroll.value / 600f).coerceIn(0f, 0.35f)
-                    Avatar(name, contact?.photo, 112.dp, sharedKey = Phone.convKey(listOf(number)),
-                        modifier = Modifier.graphicsLayer { scaleX = 1f - shrink; scaleY = 1f - shrink; alpha = 1f - shrink; translationY = scroll.value * 0.3f })
-                    Spacer(Modifier.height(12.dp))
-                    Text(name, Modifier.padding(horizontal = 24.dp).onGloballyPositioned { headerH = (it.positionInParent().y + it.size.height).toInt() },
-                        style = MaterialTheme.typography.headlineMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    if (name != Phone.pretty(number)) Text(Phone.pretty(number), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (member != null && member.place.isNotBlank()) Text("📍 ${member.place}", style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp))
-                    Spacer(Modifier.height(16.dp))
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        QuickAction(Icons.AutoMirrored.Filled.Chat, "message") { Nav.go(Screen.Chat(Phone.convKey(listOf(number)))) }
-                        QuickAction(Icons.Default.Call, "call") { CallManager.place(ctx, number) }
-                        QuickAction(Icons.Default.Videocam, "video") { CallManager.place(ctx, number, video = true) }
-                        QuickAction(Icons.Default.Directions, "directions", enabled = member?.lat != null) {
-                            // Google Maps if installed, otherwise any maps app or the browser
-                            runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=${member?.lat},${member?.lng}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                                .recoverCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/dir/?api=1&destination=${member?.lat},${member?.lng}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                        }
-                    }
-                }
-            }
-
-            // Useful things first. A section with nothing in it is one slim row you can tap to fill in.
-            Column(Modifier.animateContentSize(Motion.spec(Motion.Cat.LISTS))) {
-                // ---- Location
-                val onMap = member?.lat != null && member.lng != null
-                val signedIn = settings.l360Token.isNotBlank()
-                if (onMap) {
-                    SectionTitle("Location")
-                    HubCard {
-                        Life360Card(member!!, refreshing,
-                            onOpen = {
-                                val i = ctx.packageManager.getLaunchIntentForPackage("com.life360.android.safetymapd")
-                                    ?: Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.life360.android.safetymapd"))
-                                ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                            },
-                            onRefresh = {
-                                scope.launch {
-                                    refreshing = true
-                                    member?.let { Hub.l360.requestUpdate(settings.l360Token, it) }
-                                    Hub.l360.refresh(settings.l360Token)
-                                    refreshing = false
-                                }
-                            },
-                            onLink = { linkL360 = true },
-                        )
-                    }
-                    // Today's Life360 trail
-                    TrailCard(member.id)
-                } else {
-                    SlimSection(Icons.Default.LocationOn, "Location", when {
-                        !signedIn -> "Set up Life360"
-                        member != null -> "Not sharing right now"
-                        else -> "Link a Life360 member"
-                    }, action = member == null) { if (signedIn) linkL360 = true else Nav.go(Screen.SettingsPage("life360")) }
-                    // Where they'd been today before they stopped sharing
-                    member?.let { TrailCard(it.id) }
-                }
-
-                // ---- Photos
-                if (media.isNotEmpty()) PhotosSection(media.map { it.second })
-                else SlimSection(Icons.Default.PhotoLibrary, "Photos & videos", if (loaded) "None yet" else "")
-
-                // ---- Socials
-                val anySocial = extra.instagram.isNotBlank() || extra.snapchat.isNotBlank() || extra.tiktok.isNotBlank()
-                var addSocial by remember { mutableStateOf(false) }
-                if (anySocial || addSocial) {
-                    SectionTitle("Socials")
-                    HubCard {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                            SocialButton(Social.INSTAGRAM, extra.instagram) { Nav.go(Screen.SocialSearch(number, Social.INSTAGRAM)) }
-                            SocialButton(Social.SNAPCHAT, extra.snapchat) { Nav.go(Screen.SocialSearch(number, Social.SNAPCHAT)) }
-                            SocialButton(Social.TIKTOK, extra.tiktok) { Nav.go(Screen.SocialSearch(number, Social.TIKTOK)) }
-                        }
-                        if (!anySocial) Text("Tap an app to search for $name and link their profile.", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            TextButton({ Nav.go(Screen.SocialSearch(number, Social.INSTAGRAM)) }) { Text("Search") }
-                            TextButton({ editSocials = true }) { Text("Type or paste") }
-                        }
-                    }
-                } else SlimSection(Icons.Default.AlternateEmail, "Socials", "Add", action = true) { addSocial = true }
-
-                // ---- Calls
-                if (calls.isNotEmpty()) {
-                    var allCalls by remember { mutableStateOf(false) }
-                    SectionTitle("Recent calls")
-                    HubCard {
-                        calls.take(if (allCalls) 25 else 3).forEach { CallRow(it, showName = false) }
-                        if (calls.size > 3) TextButton({ allCalls = !allCalls }) { Text(if (allCalls) "Show less" else "Show more") }
-                    }
-                } else SlimSection(Icons.Default.Call, "Recent calls", if (loaded) "None yet" else "")
-                com.yatesv.contacthub.phone.CallRecordingsList(number)
-
-                // ---- Stats
-                if (msgCount > 0 || calls.isNotEmpty()) {
-                    SectionTitle("Stats")
-                    HubCard {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                            Stat("%,d".format(msgCount), "messages")
-                            Stat("$streak 🔥", "day streak")
-                            Stat("${calls.size}", "calls")
-                            Stat(talkTime(calls.sumOf { it.duration }), "talk time")
-                        }
-                    }
-                    if (msgCount > 0) RelationshipCard(number)
-                } else SlimSection(Icons.Default.BarChart, "Stats", if (loaded) "Nothing yet" else "")
-
-                // ---- Notes, birthday
-                if (extra.notes.isNotBlank()) {
-                    SectionTitle("Notes")
-                    HubCard { Text(extra.notes, Modifier.fillMaxWidth().clickable(onClickLabel = "Edit notes") { editNotes = true }) }
-                } else SlimSection(Icons.Default.EditNote, "Notes", "Add a note", action = true) { editNotes = true }
-                val bday = extra.birthday.ifBlank { birthday.orEmpty() }
-                SlimSection(Icons.Default.Cake, "Birthday", if (bday.isBlank()) "Add" else birthdayText(bday), action = bday.isBlank()) { editNotes = true }
-                CallNotesSection(number)
-
-                // ---- Settings for this person
-                SectionTitle("Options")
-                NudgeRow(number)
-                SwitchRow("Priority contact", "Their messages come through Do Not Disturb and show on the widget", extra.priority, Icons.Default.Star) { save(extra.copy(priority = it)) }
-                SwitchRow("Block", if (blocked) "Blocked calls and texts" else "Block calls and texts from this number", blocked, Icons.Default.Block) {
-                    if (Hub.contacts.setBlocked(number, it)) blocked = it else Hub.banner.value = "Make Orbit your default phone app to block numbers."
-                }
-            }
-            Spacer(Modifier.height(40.dp))
-        }
-    }
-
-    if (editSocials) SocialsDialog(extra, onDone = { editSocials = false }) { save(it); editSocials = false }
-    if (editNotes) NotesDialog(extra, birthday, onDone = { editNotes = false }) { save(it); editNotes = false }
-    if (linkL360) AlertDialog(
-        onDismissRequest = { linkL360 = false },
-        title = { Text("Link Life360 member") },
-        text = {
-            Column {
-                TextButton({ save(extra.copy(life360Id = "")); linkL360 = false }) { Text("Match automatically by phone number") }
-                members.filter { it.id != Hub.l360.meId }.forEach { m ->
-                    TextButton({ save(extra.copy(life360Id = m.id)); linkL360 = false }) { Text(m.name + if (m.id == extra.life360Id) "  ✓" else "") }
-                }
-                if (members.isEmpty()) Text("Sign in to Life360 in Settings first.")
-            }
-        },
-        confirmButton = { TextButton({ linkL360 = false }) { Text("Close") } },
-    )
-}
-
-@Composable
-private fun RowScope.QuickAction(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun RowScope.QuickAction(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Column(
         Modifier.weight(1f).pressScale(src).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
@@ -470,7 +235,7 @@ private fun RowScope.QuickAction(icon: ImageVector, label: String, enabled: Bool
 }
 
 @Composable
-private fun SocialButton(s: Social, stored: String, onAdd: () -> Unit) {
+internal fun SocialButton(s: Social, stored: String, onAdd: () -> Unit) {
     val ctx = LocalContext.current
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable {
         if (stored.isBlank()) onAdd()
@@ -490,7 +255,7 @@ private fun SocialButton(s: Social, stored: String, onAdd: () -> Unit) {
 }
 
 @Composable
-private fun Life360Card(m: L360Member, refreshing: Boolean, onOpen: () -> Unit, onRefresh: () -> Unit, onLink: () -> Unit) {
+internal fun Life360Card(m: L360Member, refreshing: Boolean, onOpen: () -> Unit, onRefresh: () -> Unit, onLink: () -> Unit) {
     if (m.lat != null && m.lng != null) {
         val mockSt by com.yatesv.contacthub.engine.MockStore.state.collectAsState()
         val mockHere = mockSt.here.takeIf { mockSt.active }
@@ -555,7 +320,7 @@ private fun Life360Card(m: L360Member, refreshing: Boolean, onOpen: () -> Unit, 
 }
 
 @Composable
-private fun Stat(value: String, label: String) {
+internal fun Stat(value: String, label: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -596,7 +361,7 @@ fun Modifier.combinedClickableSafe(onClick: () -> Unit, onLong: (() -> Unit)?) =
 
 /** A strip of the newest photos; "See all" opens the grid in place. Tapping one opens Orbit's own viewer. */
 @Composable
-private fun PhotosSection(items: List<Attachment>) {
+internal fun PhotosSection(items: List<Attachment>) {
     var all by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.Bottom) {
         SectionTitle("Photos & videos", Modifier.weight(1f))
@@ -637,14 +402,14 @@ fun birthdayText(raw: String): String {
         set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
         if (before(now) && !(get(java.util.Calendar.DAY_OF_YEAR) == now.get(java.util.Calendar.DAY_OF_YEAR))) add(java.util.Calendar.YEAR, 1)
     }
-    val days = ((next.timeInMillis - now.timeInMillis) / 86_400_000L).coerceAtLeast(0)
+    val days = (com.yatesv.contacthub.data.Birthdays.daysUntil(raw) ?: 0).toLong()
     val label = java.text.SimpleDateFormat("MMMM d", java.util.Locale.getDefault()).format(next.time)
     val age = if (parts.size == 3 && parts[0] > 1900) " · turns ${next.get(java.util.Calendar.YEAR) - parts[0]}" else ""
-    return "$label · " + (if (days == 0L) "today! 🎉" else "in $days days") + age
+    return "$label · " + (if (days == 0L) "today! 🎉" else if (days == 1L) "tomorrow" else "in $days days") + age
 }
 
 @Composable
-private fun SocialsDialog(e: ContactExtra, onDone: () -> Unit, onSave: (ContactExtra) -> Unit) {
+internal fun SocialsDialog(e: ContactExtra, onDone: () -> Unit, onSave: (ContactExtra) -> Unit) {
     var ig by remember { mutableStateOf(e.instagram) }
     var sc by remember { mutableStateOf(e.snapchat) }
     var tt by remember { mutableStateOf(e.tiktok) }
@@ -670,7 +435,7 @@ private fun SocialsDialog(e: ContactExtra, onDone: () -> Unit, onSave: (ContactE
 }
 
 @Composable
-private fun NotesDialog(e: ContactExtra, contactBirthday: String?, onDone: () -> Unit, onSave: (ContactExtra) -> Unit) {
+internal fun NotesDialog(e: ContactExtra, contactBirthday: String?, onDone: () -> Unit, onSave: (ContactExtra) -> Unit) {
     var notes by remember { mutableStateOf(e.notes) }
     var bday by remember { mutableStateOf(e.birthday.ifBlank { contactBirthday.orEmpty() }) }
     AlertDialog(

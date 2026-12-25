@@ -99,6 +99,14 @@ class DailyWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
             // One reminder per person, even if they have several numbers
             for ((number, nb) in found.entries.distinctBy { it.value.first }.associate { it.key to it.value }) {
                 val (name, bday) = nb
+                val ideas = Hub.orbit.ideas(number).filter { !it.done }
+                // A week ahead when you've saved ideas for them, so there's time to get something
+                if (ideas.isNotEmpty() && Birthdays.daysUntil(bday) in 1..7 && !Hub.orbit.birthdayDone("ideas:$number:$year")) {
+                    Hub.orbit.markBirthday("ideas:$number:$year")
+                    val days = Birthdays.daysUntil(bday)
+                    OrbitNotes.show(ctx, ("ideas$number").hashCode(), "🎁 ${name.substringBefore(' ')}'s birthday is ${if (days == 1) "tomorrow" else "in $days days"}",
+                        "Your ideas: " + ideas.joinToString(", ") { it.text }, OrbitNotes.openChat(ctx, Phone.convKey(listOf(number))))
+                }
                 if (!Birthdays.isToday(bday)) continue
                 val tag = "$number:$year"
                 if (Hub.orbit.birthdayDone(tag)) continue

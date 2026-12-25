@@ -269,6 +269,30 @@ class SmsRepo(private val ctx: Context) {
         dates.size to dates.map { (it + tz.getOffset(it)) / 86_400_000L }.toSet()
     }
 
+    /** Every message in a chat, oldest first, for Wrapped and On this day. */
+    suspend fun lines(threadId: Long): List<Line> = withContext(Dispatchers.IO) {
+        if (threadId <= 0) return@withContext emptyList()
+        val sms = runCatching {
+            cr.query(Telephony.Sms.CONTENT_URI, arrayOf("_id", "body", "date", "type"), "thread_id = ?", arrayOf(threadId.toString()), "date DESC")
+                .rows { Line("s:${it.long("_id")}", it.long("date"), it.int("type") != Telephony.Sms.MESSAGE_TYPE_INBOX, it.str("body")) }
+        }.getOrDefault(emptyList())
+        val heads = runCatching {
+            cr.query(Telephony.Mms.CONTENT_URI, arrayOf("_id", "date", "msg_box"), "thread_id = ?", arrayOf(threadId.toString()), "date DESC")
+                .rows { Triple(it.long("_id"), it.long("date") * 1000, it.int("msg_box") != Telephony.Mms.MESSAGE_BOX_INBOX) }
+        }.getOrDefault(emptyList())
+        val texts = HashMap<Long, String>(); val photos = HashMap<Long, Int>()
+        heads.map { it.first }.chunked(400).forEach { ids ->
+            runCatching {
+                cr.query(Uri.parse("content://mms/part"), arrayOf("mid", "ct", "text"), "mid IN (${ids.joinToString(",")})", null, null).rows { c ->
+                    val ct = c.str("ct")
+                    if (ct == "text/plain") texts.merge(c.long("mid"), c.str("text")) { a, b -> a + "\n" + b }
+                    else if (ct.startsWith("image/") || ct.startsWith("video/")) photos.merge(c.long("mid"), 1, Int::plus)
+                }
+            }
+        }
+        (sms + heads.map { (id, date, mine) -> Line("m:$id", date, mine, texts[id].orEmpty().trim(), photos[id] ?: 0) }).sortedBy { it.date }
+    }
+
     /** Every message's (date, sent by you) for the relationship card. */
     suspend fun history(threadId: Long): List<Pair<Long, Boolean>> = withContext(Dispatchers.IO) {
         if (threadId <= 0) return@withContext emptyList()

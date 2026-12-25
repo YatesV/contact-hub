@@ -28,6 +28,13 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # The phone simulator the tests run on is a big download: keep it between builds
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('app/build.gradle.kts') }}
+          restore-keys: robolectric-
+
       # Private signing key from repo secrets (never in the repo). Missing = old shared key.
       - name: Signing key
         env:
@@ -45,9 +52,15 @@ jobs:
         env:
           VERSION_CODE: ${{ github.run_number }}
           ORBIT_KEYSTORE_PASSWORD: ${{ secrets.ORBIT_KEYSTORE_PASSWORD }}
+        shell: bash   # stops when gradlew fails, even though its output goes through tee
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest assembleRelease --no-daemon
+          # Try again only when a download failed (Maven Central has outages); a real test or build failure stops here
+          for try in 1 2 3; do
+            if ./gradlew testDebugUnitTest assembleRelease --no-daemon 2>&1 | tee build.log; then break; fi
+            if [ $try = 3 ] || ! grep -qE "MavenArtifactFetcher|Could not (GET|HEAD|resolve|find)|Received status code (404|429|5..)" build.log; then exit 1; fi
+            echo "::warning::A library download failed, trying again in a minute"; sleep 60
+          done
           cp app/build/outputs/apk/release/app-release.apk ContactHub.apk
           # Same app under its new name. ContactHub.apk stays so older versions keep auto-updating.
           cp app/build/outputs/apk/release/app-release.apk Orbit.apk

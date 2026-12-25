@@ -11,8 +11,8 @@ import org.robolectric.Robolectric
 /** Stands in for the phone's contacts and texts, so screens can be tested with something in them. */
 object FakePhone {
     class Person(val name: String, val number: String, val starred: Boolean = false)
-    /** [type] 1 = received, 2 = sent */
-    class Text(val thread: Long, val number: String, val body: String, val date: Long, val type: Int)
+    /** [type] 1 = received, 2 = sent; [by] = the app that sent it */
+    class Text(val thread: Long, val number: String, val body: String, val date: Long, val type: Int, val by: String = "com.samsung.android.messaging")
 
     @Volatile var people: List<Person> = emptyList()
     @Volatile var texts: List<Text> = emptyList()
@@ -33,9 +33,10 @@ object FakePhone {
                     }
                 uri.authority == "sms" -> texts.sortedByDescending { it.date }
                     .filter { t -> selection?.contains("type = 1") != true || t.type == 1 }
+                    .filter { t -> selection?.contains("type = 2") != true || t.type == 2 }
                     .filter { t -> selection?.contains("date > ?") != true || t.date > args!!.last().toLong() }
                     .filter { t -> selection?.contains("thread_id = ?") != true || t.thread == args!!.first().toLong() }
-                    .map { mapOf("_id" to it.date, "thread_id" to it.thread, "address" to it.number, "body" to it.body, "date" to it.date, "type" to it.type) }
+                    .map { mapOf("_id" to it.date, "thread_id" to it.thread, "address" to it.number, "body" to it.body, "date" to it.date, "type" to it.type, "creator" to it.by) }
                 uri.toString().contains("canonical-addresses") -> texts.distinctBy { it.thread }.map { mapOf("_id" to it.thread, "address" to it.number) }
                 uri.toString().contains("mms-sms/conversations") -> texts.groupBy { it.thread }.values.map { l ->
                     val last = l.maxBy { it.date }

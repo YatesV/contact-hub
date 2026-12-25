@@ -165,6 +165,13 @@ class MainActivity : FragmentActivity() {
 
     private fun handle(intent: Intent?) {
         intent ?: return
+        // A friend's look, from the web page or a QR code
+        if (intent.data?.scheme == "orbit") {
+            val look = intent.data?.getQueryParameter("c")?.let { com.yatesv.contacthub.data.Looks.decode(it) }
+            intent.data = null
+            if (look != null) LookHost.open = look else Hub.banner.value = "That look didn't come through whole. Ask them to send it again."
+            return
+        }
         if (intent.getStringExtra("open") == "laptop") {
             intent.removeExtra("open")
             Nav.stack.retainAll { it == Screen.Tabs }
@@ -343,6 +350,8 @@ fun AppRoot() {
     effect?.let { e -> EffectOverlay(e) { Effects.current.value = null } }
     ConvMenuOverlay()
     MediaViewerOverlay()
+    GameOverlay()
+    LookOverlay()
 }
 
 @Composable

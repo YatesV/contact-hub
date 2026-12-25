@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PermMedia
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.SimCard
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Search
@@ -238,6 +239,7 @@ fun ChatScreen(key: String, onBack: () -> Unit = { Nav.back() }) {
     var replyTo by remember(key) { mutableStateOf<Msg?>(null) }
     /** Messages ticked in select mode */
     var picked by remember(key) { mutableStateOf(setOf<String>()) }
+    var showGames by remember { mutableStateOf(false) }
     var forwardThese by remember { mutableStateOf<List<Msg>?>(null) }
     var deleteThese by remember { mutableStateOf<List<Msg>?>(null) }
     var detailsFor by remember { mutableStateOf<Msg?>(null) }
@@ -279,6 +281,8 @@ fun ChatScreen(key: String, onBack: () -> Unit = { Nav.back() }) {
     var selectText by remember { mutableStateOf<String?>(null) }
     val isGroup = Phone.isGroupKey(key)
     val name = InboxData.nameFor(key, addresses, meta, group?.name)
+    /** What to call them in a game: a first name, never a phone number */
+    val firstName = name.substringBefore(' ').takeIf { !isGroup && it.any(Char::isLetter) } ?: "them"
     val chatType = Hub.rcsState(key)
 
     // "This chat is on screen" only while Orbit is actually in front (Home/screen off clears it, so you still get notified)
@@ -514,6 +518,8 @@ fun ChatScreen(key: String, onBack: () -> Unit = { Nav.back() }) {
                     if (idx >= 0) scope.launch { listState.animateScrollToItem(idx); showTimes = showTimes + msgKey }
                     else scope.launch { limit = maxOf(limit, 2000); snack.showSnackbar("That message is further back. Loading older messages…") }
                 }
+                val games = remember(msgs) { com.yatesv.contacthub.data.Games.views(msgs, isGroup) }
+                LaunchedEffect(games) { com.yatesv.contacthub.engine.GameLog.record(ctx, key, games.values) }
                 // New message at the bottom: scroll to it (unless you've scrolled up to read; then show a button)
                 val newestKey = msgs.lastOrNull()?.key
                 val newestMine = msgs.lastOrNull()?.outgoing == true
@@ -640,6 +646,31 @@ fun ChatScreen(key: String, onBack: () -> Unit = { Nav.back() }) {
                                 },
                                 onPhone = { phoneTap = it },
                                 translation = translations[m.key],
+                                card = games[m.key]?.let { g -> {
+                                    val extra = remember(m.body) { com.yatesv.contacthub.data.Games.extra(m.body) }
+                                    val them = if (isGroup) Hub.contacts.cached(m.sender)?.name?.substringBefore(' ') ?: "them" else firstName
+                                    Column(horizontalAlignment = if (m.outgoing) Alignment.End else Alignment.Start) {
+                                        if (extra.isNotBlank()) Text(extra, Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
+                                        GameCard(g, them, onLong = { Haptics.long(view); if (picked.isNotEmpty()) picked = if (m.key in picked) picked - m.key else picked + m.key else selected = m }, onOpen = {
+                                            Haptics.tap(view)
+                                            if (picked.isNotEmpty()) picked = if (m.key in picked) picked - m.key else picked + m.key
+                                            else if (m.key.startsWith("q:") && m.status in 2..4) failedTap = queue.firstOrNull { "q:${it.id}" == m.key }
+                                            else if (games[g.msgKey]?.role == com.yatesv.contacthub.data.Games.Role.WATCH) showTimes = if (m.key in showTimes) showTimes - m.key else showTimes + m.key
+                                            else { keyboard?.hide(); GameHost.open = GameHost.Open(key, g.latest.code, them, waiting = msgs.firstOrNull { it.key == g.msgKey }?.outgoing == true) }
+                                        })
+                                    }
+                                } } ?: remember(m.body) { com.yatesv.contacthub.data.Looks.inMessage(m.body) }?.let { l -> {
+                                    val extra = remember(m.body) { com.yatesv.contacthub.data.Looks.extra(m.body) }
+                                    Column(horizontalAlignment = if (m.outgoing) Alignment.End else Alignment.Start) {
+                                        if (extra.isNotBlank()) Text(extra, Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
+                                        LookCard(l, onLong = { Haptics.long(view); if (picked.isNotEmpty()) picked = if (m.key in picked) picked - m.key else picked + m.key else selected = m }, onOpen = {
+                                            Haptics.tap(view)
+                                            if (picked.isNotEmpty()) picked = if (m.key in picked) picked - m.key else picked + m.key
+                                            else if (m.key.startsWith("q:") && m.status in 2..4) failedTap = queue.firstOrNull { "q:${it.id}" == m.key }
+                                            else { keyboard?.hide(); LookHost.open = l }
+                                        })
+                                    }
+                                } },
                             ) }
                             }
                             }
@@ -741,6 +772,7 @@ fun ChatScreen(key: String, onBack: () -> Unit = { Nav.back() }) {
                                 .onFailure { scope.launch { snack.showSnackbar("Couldn't open the camera") } }
                         },
                         item("GIF", Icons.Default.Gif, 0xFF7C5CFC) { showGifs = true },
+                        item("Games", Icons.Default.SportsEsports, 0xFF6D4AFF) { showGames = true },
                         item("Location", Icons.Default.Place, 0xFF1E8E3E) {
                             if (ctx.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
                                 ctx.checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED) sendLocation()
@@ -825,6 +857,7 @@ fun ChatScreen(key: String, onBack: () -> Unit = { Nav.back() }) {
         com.yatesv.contacthub.engine.Reminders.add(ctx, com.yatesv.contacthub.data.Reminder((at / 1000).toInt() xor m.key.hashCode(), at, key, call = false, m.body.take(300), m.key, m.date))
         scope.launch { snack.showSnackbar("I'll remind you ${fullTime(at)}") }
     } }
+    if (showGames) GamePicker(key, firstName) { showGames = false }
     forwardThese?.let { list ->
         ForwardDialog(onDismiss = { forwardThese = null }) { target ->
             forwardThese = null
@@ -952,6 +985,8 @@ internal fun Bubble(
     allowPreview: Boolean = false,
     onPhone: (String) -> Unit = {},
     translation: String? = null,
+    /** Drawn in place of the bubble: a game or a shared look */
+    card: @Composable (() -> Unit)? = null,
 ) {
     // Double-tap effect: bubble bounces, a big emoji pops, and little dots burst out
     var bursts by remember { androidx.compose.runtime.mutableIntStateOf(0) }
@@ -987,7 +1022,9 @@ internal fun Bubble(
                 modifier = Modifier.padding(start = 12.dp, bottom = 2.dp))
         }
         Box {
-            Column(
+            if (card != null) Box(Modifier.onGloballyPositioned { onBounds(it.boundsInRoot()) }
+                .graphicsLayer { alpha = if ((m.status == 1 || m.status == 4) && m.key.startsWith("q:")) 0.55f else 1f }) { card() }
+            else Column(
                 Modifier.widthIn(max = 300.dp)
                     .onGloballyPositioned { onBounds(it.boundsInRoot()) }
                     .graphicsLayer { alpha = if ((m.status == 1 || m.status == 4) && m.key.startsWith("q:")) 0.55f else 1f }

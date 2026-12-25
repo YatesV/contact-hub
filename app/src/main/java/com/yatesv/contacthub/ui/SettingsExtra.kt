@@ -465,6 +465,7 @@ fun LicensesPage() {
         "Coil (image loading)" to "Apache License 2.0 · Coil contributors",
         "osmdroid (maps)" to "Apache License 2.0 · osmdroid contributors",
         "Map data" to "© OpenStreetMap contributors, available under the Open Database License (ODbL)",
+        "word-list (words for Word hunt)" to "MIT License · Sindre Sorhus",
         "Material Icons" to "Apache License 2.0 · Google",
         "Social app icons" to "Shown from the apps installed on your phone; they belong to their owners. Not copied into Orbit.",
     )

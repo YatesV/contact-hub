@@ -116,9 +116,11 @@ val hubTypography = Typography().let { t ->
 
 fun onColor(c: Color) = if (c.luminance() > 0.5f) Color(0xFF111111) else Color.White
 
+/** [with] draws in someone else's settings instead of yours (previews). */
 @Composable
-fun HubTheme(content: @Composable () -> Unit) {
-    val s by Hub.settings.flow.collectAsState()
+fun HubTheme(with: Settings? = null, content: @Composable () -> Unit) {
+    val own by Hub.settings.flow.collectAsState()
+    val s = with ?: own
     val systemDark = isSystemInDarkTheme()
     val dark = when (s.darkMode) { "light" -> false; "dark", "amoled" -> true; else -> systemDark }
     val ctx = LocalContext.current

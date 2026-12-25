@@ -173,6 +173,12 @@ internal fun CallScreen(c: CallUi) {
         com.yatesv.contacthub.data.Spam.reason(c.number, contact != null, Hub.orbit.isReportedSpam(c.number), c.verificationFailed,
             runCatching { com.yatesv.contacthub.engine.HubSms.myNumbers(Hub.app).toList() }.getOrDefault(emptyList()))
     }
+    var brief by remember(c.number) { mutableStateOf<CallBrief?>(null) }
+    LaunchedEffect(c.number, ringing) { if (ringing && !conference) brief = runCatching { CallBriefs.load(ctx, c.number) }.getOrNull() }
+    val showBrief = ringing && c.other == null && brief?.empty == false
+    // Short phones (and big text) need the room more than a big photo
+    val short = androidx.compose.ui.platform.LocalConfiguration.current.let { it.screenHeightDp / androidx.compose.ui.platform.LocalDensity.current.fontScale } < 700
+    val photo = if (!showBrief) 132.dp else if (short) 64.dp else 92.dp
     var reported by remember { mutableStateOf(false) }
 
     val micPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
@@ -231,17 +237,17 @@ internal fun CallScreen(c: CallUi) {
                 }
             }
 
-            Spacer(Modifier.weight(0.6f))
+            Spacer(Modifier.weight(if (showBrief) 0.12f else 0.6f))
 
             // ---- Who
             // The photo steps aside for the keypad so everything still fits
             AnimatedVisibility(!keypad, enter = expandVertically(Motion.spec(Motion.Cat.CALLS)) + scaleIn(Motion.spec(Motion.Cat.CALLS)) + fadeIn(), exit = shrinkVertically(Motion.spec(Motion.Cat.CALLS)) + scaleOut(Motion.spec(Motion.Cat.CALLS)) + fadeOut()) {
-            Box(Modifier.padding(bottom = 20.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.padding(bottom = if (showBrief) 12.dp else 20.dp), contentAlignment = Alignment.Center) {
                 if (ringing || dialing) PulseRings(if (ringing) Green else accent)
                 if (conference) Avatar("+${c.participants.size}", null, 128.dp, group = true)
-                else Box(Modifier.size(132.dp).clip(CircleShape).border(2.dp, Color.White.copy(alpha = 0.25f), CircleShape)) {
+                else Box(Modifier.size(photo).clip(CircleShape).border(2.dp, Color.White.copy(alpha = 0.25f), CircleShape)) {
                     if (contact?.photo != null) AsyncImage(contact.photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    else Avatar(name, null, 132.dp)
+                    else Avatar(name, null, photo)
                 }
             }
             }
@@ -249,7 +255,7 @@ internal fun CallScreen(c: CallUi) {
                 Chip(Red.copy(alpha = 0.85f)) { Text("⚠ Possible spam · $spam", color = Color.White, fontSize = 13.sp) }
                 Spacer(Modifier.height(10.dp))
             }
-            Text(name, color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(name, color = Color.White, fontSize = if (showBrief && short) 26.sp else 32.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (conference) {
                 Spacer(Modifier.height(8.dp))
                 Column(Modifier.heightIn(max = 104.dp).verticalScroll(rememberScrollState())) { c.participants.forEach { p ->
@@ -260,10 +266,10 @@ internal fun CallScreen(c: CallUi) {
                         }
                     }
                 } }
-            } else if (contact != null) Text(Phone.pretty(c.number), color = Color.White.copy(alpha = 0.65f), fontSize = 15.sp)
+            } else if (contact != null && !(showBrief && short)) Text(Phone.pretty(c.number), color = Color.White.copy(alpha = 0.65f), fontSize = 15.sp)
             Spacer(Modifier.height(6.dp))
             val status = when (c.state) {
-                Call.STATE_RINGING -> if (c.other != null) "Call waiting" else "Incoming call"
+                Call.STATE_RINGING -> if (c.other != null) "Call waiting" else if (showBrief && short && contact != null) "Incoming · ${Phone.pretty(c.number)}" else "Incoming call"
                 Call.STATE_DIALING, Call.STATE_CONNECTING -> "Calling…"
                 Call.STATE_HOLDING -> "On hold"
                 Call.STATE_ACTIVE -> clock(now - c.connectedAt)
@@ -291,7 +297,8 @@ internal fun CallScreen(c: CallUi) {
                 }
             }
 
-            Spacer(Modifier.weight(1f))
+            // ---- Where you two left off, while there's still time to decide
+            if (showBrief) CallBriefCard(brief, Modifier.weight(1f).padding(vertical = 6.dp)) else Spacer(Modifier.weight(1f))
 
             // ---- Bottom panel. Each one leaves room for the call button, which floats on top so it can glide between them.
             val panel = when { ringing -> Panel.RINGING; ended -> Panel.ENDED; keypad -> Panel.KEYPAD; else -> Panel.CONTROLS }
@@ -312,7 +319,7 @@ internal fun CallScreen(c: CallUi) {
                             Box(Modifier.height(RingLift - 72.dp), contentAlignment = Alignment.BottomCenter) { SwipeHint("Decline", up = false, swipe) }
                             Spacer(Modifier.height(8.dp))
                         }
-                        Row(Modifier.fillMaxWidth().height(64.dp).graphicsLayer { alpha = (1f - swipe.pos * 3f).coerceIn(0f, 1f) }, horizontalArrangement = Arrangement.SpaceEvenly) {
+                        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).graphicsLayer { alpha = (1f - swipe.pos * 3f).coerceIn(0f, 1f) }, horizontalArrangement = Arrangement.SpaceEvenly) {
                             if (contact == null && !reported) SmallAction(Icons.Default.Block, "Spam & block") {
                                 reported = true; Hub.orbit.setSpam(c.number, true); Hub.contacts.setBlocked(c.number, true); CallManager.hangup()
                             }

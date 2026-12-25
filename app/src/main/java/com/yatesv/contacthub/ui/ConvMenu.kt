@@ -212,7 +212,7 @@ private fun MenuRow(label: String, icon: ImageVector, divider: Boolean = true, d
 @Composable
 private fun MiniBubble(m: Msg) {
     val style = LocalChatStyle.current
-    val body = remember(m.body) { Quote.split(m.body).second.trim() }
+    val body = remember(m.body) { com.yatesv.contacthub.data.Looks.label(Quote.split(m.body).second.trim(), m.outgoing) }
     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = if (m.outgoing) Arrangement.End else Arrangement.Start) {
         Text(body.ifBlank { "📷 Photo" }, color = if (m.outgoing) style.sentText else style.recvText, maxLines = 3, overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.bodyMedium,

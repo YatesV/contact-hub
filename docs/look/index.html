@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0b0d17">
+<title>An Orbit look</title>
+<meta property="og:title" content="An Orbit look">
+<meta property="og:description" content="Tap to make your Orbit look like this">
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:32px 22px;background:radial-gradient(120% 60% at 50% 0,#3a2b8a,#0b0d17 70%) #0b0d17;color:#fff;font:16px/1.45 system-ui,-apple-system,Roboto,sans-serif;text-align:center}
+h1{font-size:28px;margin:0}
+p{margin:0;max-width:320px;opacity:.8}
+.frame{padding:5px;border-radius:28px;background:linear-gradient(135deg,#6d4aff,#3d7bff,#ec407a);width:min(300px,100%)}
+.phone{border-radius:23px;overflow:hidden;text-align:left;background:var(--bg);color:var(--fg)}
+.bar{padding:13px 16px;font-weight:600;background:var(--bar)}
+.chat{padding:14px 12px 16px;display:flex;flex-direction:column;gap:4px;font-size:15px}
+.chat div{max-width:78%;padding:8px 13px;border-radius:var(--r);background:var(--recv);color:var(--recvText);align-self:flex-start}
+.chat .me{background:var(--sent);color:var(--sentText);align-self:flex-end}
+a{display:block;width:min(300px,100%);padding:16px;border-radius:18px;font-weight:600;font-size:17px;text-decoration:none;color:#fff;background:#ffffff22}
+a.main{background:linear-gradient(180deg,#4f8dff,#2f6bff);box-shadow:0 10px 30px -10px #2f6bff}
+</style>
+</head>
+<body>
+<h1 id="title">Make your Orbit look like this</h1>
+<div class="frame"><div class="phone" id="phone"><div class="bar">Sam</div><div class="chat"><div>ok what app is that</div><div>it looks so good</div><div class="me">it's Orbit</div><div class="me">here, have mine 🎨</div></div></div></div>
+<a class="main" id="use" href="#">Use it in Orbit</a>
+<a id="get" href="https://github.com/YatesV/contact-hub/releases/latest/download/Orbit.apk">Get Orbit for Android</a>
+<p id="note">Your chats and other settings stay the same, and you can go back any time.</p>
+<script>
+'use strict'
+const code = location.hash.slice(1), ok = /^1[A-Za-z0-9_-]+\.[a-z0-9]$/.test(code) && code.length <= 3000
+const $ = id => document.getElementById(id), css = (k, v) => $('phone').style.setProperty('--' + k, v)
+const hex = v => '#' + (v >>> 0 & 0xffffff).toString(16).padStart(6, '0')
+const on = h => { const n = parseInt(h.slice(1), 16); return ((n >> 16) * 299 + (n >> 8 & 255) * 587 + (n & 255) * 114) / 1000 > 150 ? '#111' : '#fff' }
+function paint(l) {
+  const dark = l.darkMode === 'dark' || l.darkMode === 'amoled' || ((l.darkMode || 'system') === 'system' && matchMedia('(prefers-color-scheme:dark)').matches)
+  const own = { hub: '#3d7bff', imessage: '#0a84ff', samsung: '#3e6cf4', google: '#0b57d0', custom: l.accent ? hex(l.accent) : '#3d7bff' }[l.preset || 'hub'] || '#3d7bff'
+  const sent = l.sentColor ? hex(l.sentColor) : l.styleAccent ? hex(l.styleAccent) : own, recv = l.recvColor ? hex(l.recvColor) : dark ? '#2c2c2e' : '#e9e9eb'
+  css('bg', dark ? '#000' : '#fff'); css('fg', dark ? '#f2f2f7' : '#111'); css('bar', dark ? '#1c1c1e' : '#f2f2f7')
+  css('sent', sent); css('sentText', l.sentText ? hex(l.sentText) : on(sent)); css('recv', recv); css('recvText', l.recvText ? hex(l.recvText) : on(recv))
+  css('r', (l.bubbleShape === 'square' ? 6 : Math.max(4, Math.min(28, +l.bubbleRadius || 20))) + 'px')
+}
+paint({})
+if (!ok) { $('title').textContent = "This link isn't a whole look"; $('use').remove(); $('note').textContent = 'Ask them to send it again.' }
+else {
+  const back = location.origin + location.pathname + '?get#' + code
+  $('use').href = 'intent://look?c=' + code + '#Intent;scheme=orbit;package=com.yatesv.contacthub;S.browser_fallback_url=' + encodeURIComponent(back) + ';end'
+  if (location.search === '?get') { $('title').textContent = "Orbit isn't on this phone yet"; $('note').textContent = 'Get Orbit, set it up, then tap the link again.' }
+  if (/iPhone|iPad|iPod/.test(navigator.userAgent)) { $('use').remove(); $('get').remove(); $('note').textContent = 'Orbit only works on Android phones.' }
+  ;(async () => {
+    const raw = Uint8Array.from(atob(code.slice(1, code.lastIndexOf('.')).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))
+    paint(JSON.parse(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()))
+  })().catch(() => { })
+}
+</script>
+</body>
+</html>

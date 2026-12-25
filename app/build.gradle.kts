@@ -71,6 +71,16 @@ android {
     }
 }
 
+// The games' web page (docs/play) goes in the app too, so Orbit plays them without internet
+abstract class CopyGames : DefaultTask() {
+    @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE) abstract val page: DirectoryProperty
+    @get:OutputDirectory abstract val out: DirectoryProperty
+    @get:javax.inject.Inject abstract val files: FileSystemOperations
+    @TaskAction fun copy() { files.sync { from(page) { exclude("*.mjs"); into("play") }; into(out) } }
+}
+val copyGames = tasks.register<CopyGames>("copyGames") { page.set(rootProject.layout.projectDirectory.dir("docs/play")) }
+androidComponents.onVariants { it.sources.assets?.addGeneratedSourceDirectory(copyGames, CopyGames::out) }
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)

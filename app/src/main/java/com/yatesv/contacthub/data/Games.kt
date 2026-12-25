@@ -31,11 +31,26 @@ object Games {
     data class View(val state: State, val role: Role, val latest: State, val msgKey: String)
     enum class Role { PLAY, WAITING, WATCH, WON, LOST, TIE, OLD }
 
-    fun text(code: String): String = decode(code).let { s ->
-        if (s == null) PAGE + "#" + code else "${s.kind.emoji} ${s.kind.title}: ${if (s.winner != null) "game over" else "your turn"}\n$PAGE#$code"
+    /** The message for a turn. With [replyTo] ("+13375550101"), someone playing in a browser can text theirs back in one tap. */
+    fun text(code: String, replyTo: String? = null): String = decode(code).let { s ->
+        if (s == null) PAGE + "#" + code else "${s.kind.emoji} ${s.kind.title}: ${if (s.winner != null) "game over" else "your turn"}\n$PAGE#$code${tail(code, replyTo)}"
     }
 
-    private val link = Regex(Regex.escape(PAGE) + "#([A-Za-z0-9._-]{8,220})")
+    /** "~", the number in base 36, and two check letters: read by split() in docs/play/core.js. */
+    private fun tail(code: String, number: String?): String {
+        val digits = number?.removePrefix("+")?.takeIf { Regex("[1-9][0-9]{7,14}").matches(it) } ?: return ""
+        val t = "$code~${digits.toLong().toString(36)}"; val n = hash(t); val abc = "abcdefghijklmnopqrstuvwxyz0123456789"
+        return t.removePrefix(code) + abc[n / 36] + abc[n % 36]
+    }
+
+    /** [number] the way it can be texted from anywhere: "+13375550101". Null when the country isn't clear, because a wrong guess would text a stranger. */
+    fun full(number: String, country: String): String? {
+        val n = Phone.norm(number)
+        return if (n.startsWith("+")) n.takeIf { Regex("\\+[1-9][0-9]{7,14}").matches(it) }
+        else if (Regex("[2-9][0-9]{9}").matches(n) && (country.lowercase() in setOf("us", "ca", "pr") || number.trim().startsWith("+1"))) "+1$n" else null
+    }
+
+    private val link = Regex(Regex.escape(PAGE) + "#([A-Za-z0-9._-]{8,220})(?:~[a-z0-9]{1,14})?")
     private val header = Regex("^(?:🔴|🏓|🎯|🔤) [A-Za-z ]{4,20}: (?:your turn|game over)$")
 
     fun find(body: String): State? = if (PAGE !in body) null else link.find(Quote.split(body).second)?.let { decode(it.groupValues[1]) }
@@ -52,7 +67,8 @@ object Games {
     }
 
     /** The check letter at the end of a code, so one that got cut off or changed on the way is noticed. */
-    fun sign(t: String): String { var n = 7; for (c in t) n = (n * 31 + c.code) % 1296; return "$t.${"abcdefghijklmnopqrstuvwxyz0123456789"[n % 36]}" }
+    fun sign(t: String): String = "$t.${"abcdefghijklmnopqrstuvwxyz0123456789"[hash(t) % 36]}"
+    private fun hash(t: String): Int { var n = 7; for (c in t) n = (n * 31 + c.code) % 1296; return n }
 
     private val num = Regex("0|[1-9][0-9]{0,8}")
     private fun int(s: String, max: Int): Int = if (num.matches(s)) s.toInt().let { if (it <= max) it else -1 } else -1

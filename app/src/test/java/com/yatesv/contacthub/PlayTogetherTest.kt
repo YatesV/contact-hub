@@ -77,6 +77,17 @@ class GamesTest {
         assertEquals("🔤 Word hunt: your turn", Games.label(t)); assertEquals("🔤 Word hunt", Games.label(t, mine = true)); assertEquals("hi", Games.label("hi"))
     }
 
+    /** The same link is read in docs/play/test.mjs. */
+    @Test fun friendsWithoutOrbitCanTextTheirTurnBack() {
+        val c = code("f1.abcde.1.3"); val t = Games.text(c, "+13375550101")
+        assertEquals("🔴 Four in a row: your turn\nhttps://yatesv.github.io/contact-hub/play/#$c~657ggid5l", t)
+        assertEquals(c, Games.find(t)!!.code); assertEquals("", Games.extra(t)); assertEquals("🔴 Four in a row: your turn", Games.label(t))
+        listOf(null, "", "911", "hello", "+0123456789").forEach { assertEquals(Games.text(c), Games.text(c, it)) }
+        assertEquals("+13375550101", Games.full("(337) 555-0101", "us")); assertEquals("+13375550101", Games.full("+1 337-555-0101", "gb")); assertEquals("+447911123456", Games.full("+44 7911 123456", "us"))
+        // Not sure which country = no number, instead of a stranger's
+        listOf("0612345678" to "fr", "3375550101" to "gb", "555-0101" to "us", "" to "us", "AMAZON" to "us").forEach { (n, k) -> assertNull(n, Games.full(n, k)) }
+    }
+
     @Test fun whoseTurnItIs() {
         // I start, they answer, I answer
         val a = msg("s:1", "f1.abcde.1.3", true); val b = msg("s:2", "f1.abcde.2.33", false); val c = msg("s:3", "f1.abcde.3.334", true)
@@ -130,6 +141,16 @@ class PlayTogetherTest {
         assertEquals(1 to 0, GameLog.tally(Hub.app, jake))
         rule.onNodeWithText("Turn 1", substring = true).performClick(); settle(600)
         assertEquals("tapping an old turn opens the newest", GameHost.Open(jake, Games.sign("f1.abcde.2.33"), "Jake", false), GameHost.open)
+    }
+
+    @Test fun yourNumberIsYoursToChange() {
+        GameLog.setReplyTo(Hub.app, "+13375550199"); assertEquals("+13375550199", GameLog.replyTo(Hub.app))
+        phone(text("hey", 5, 1))
+        val group = mutableStateOf(false)
+        rule.setContent { HubTheme { com.yatesv.contacthub.ui.GamePicker(if (group.value) "$jake,3375550102" else jake, "Jake") { } } }; settle()
+        waitFor("texted back to (337) 555-0199")
+        GameLog.setReplyTo(Hub.app, ""); assertEquals("left out for good, not found again", "", GameLog.replyTo(Hub.app))
+        group.value = true; settle(); assertFalse("no single number for a group", shown("texted back to"))
     }
 
     @Test fun waitingAndTurnsThatAreYours() {

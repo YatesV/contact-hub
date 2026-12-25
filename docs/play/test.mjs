@@ -52,6 +52,12 @@ bad.forEach(t => assert.equal(C.decode(C.sign(t)), null, t))
 assert.ok(C.decode(C.sign('f1.abcde.1.3'))); assert.equal(C.decode('f1.abcde.1.3'), null)
 samples.forEach(l => { const t = l.split(' ')[0]; assert.match(t, /[a-z0-9]$/); assert.equal(C.decode(t.slice(0, -1)), null); assert.equal(C.decode(t.slice(0, -3)), null) })
 assert.equal(C.decode(null), null)
+// Who to text back. The same link is checked in GamesTest.kt
+const linkWithNumber = 'f1.abcde.1.3.1~657ggid5l'
+{ const r = C.split(linkWithNumber); assert.deepEqual(r, { code: 'f1.abcde.1.3.1', to: '+13375550101' }); assert.ok(C.decode(r.code)) }
+assert.deepEqual(C.split('f1.abcde.1.3.1'), { code: 'f1.abcde.1.3.1', to: null })
+for (let i = 1; i < 10; i++) assert.equal(C.split(linkWithNumber.slice(0, -i)).to, null, 'cut off by ' + i)
+for (const x of ['~', '~zz', '~javascript', '~1&body=x', '~~', '~zzzzzzzzzzaa']) assert.equal(C.split('f1.abcde.1.3.1' + x).to, null, x)
 for (let i = 0; i < 20000; i++) { const t = samples[i % samples.length].split(' ')[0].split(''); t[Math.floor(Math.random() * (t.length - 2))] = 'aZ0.9-_<%'[i % 9]; const s = C.decode(C.sign(t.join('').slice(0, -2))); if (s) assert.deepEqual(C.decode(C.encode(s)), s) }
 const longest = Math.max(...samples.map(s => s.split(' ')[0].length)); assert.ok(longest < 110, 'links stay short: ' + longest)
 if (process.argv[2]) writeFileSync(process.argv[2], samples.concat(bad.filter(b => b && !b.includes(' ')).map(b => C.sign(b) + ' bad')).join('\n') + '\n')

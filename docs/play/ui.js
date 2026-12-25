@@ -1,11 +1,13 @@
 // The frame around a game: who's playing, whose turn it is, sending the turn. Runs in Orbit (window.Orbit
-// is there) and in any browser, where the turn goes back through the share sheet.
+// is there) and in any browser, where the turn goes back as a text to whoever sent the link.
 'use strict'
 const $ = id => document.getElementById(id)
 const app = window.Orbit || null
 const info = app ? JSON.parse(app.info()) : {}
 const cv = $('cv'), c2 = cv.getContext('2d')
 const LINK = 'https://yatesv.github.io/contact-hub/play/#'
+const phone = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) ? 'apple' : /Android/.test(navigator.userAgent) ? 'android' : ''
+let replyTo = null
 const calm = window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches
 
 if (app) { document.documentElement.style.setProperty('--top', (info.top || 0) + 'px'); document.documentElement.style.setProperty('--bottom', (info.bottom || 0) + 'px') }
@@ -37,7 +39,7 @@ const ui = {
     ui.active(-1)
     const st = Core.status(n)
     if (st.over) result(n, st)
-    const list = [{ text: app ? 'Send to ' + (info.them || 'them') : 'Send your turn', main: true, run: b => send(n, b) }]
+    const list = [{ text: app ? 'Send to ' + (info.them || 'them') : replyTo && phone ? 'Text it back' : 'Send your turn', main: true, run: b => send(n, b) }]
     if (undo && !st.over) list.unshift({ text: 'Undo', run: () => { ui.buttons([]); undo(); ui.active(ui.me) } })
     ui.buttons(list)
   },
@@ -50,14 +52,21 @@ function result(s, st) {
   if (won) { ui.buzz('win'); for (let i = 0; i < 4; i++) setTimeout(() => ui.burst(ui.w * (0.2 + 0.2 * i), ui.h * 0.3, 40), i * 160) }
 }
 
-async function send(s, button) {
+async function send(s, button, other) {
   const code = Core.encode(s)
   disk.set('sent.' + code, 1)
   if (app) { app.send(code); return }
   const [name, emoji] = Core.NAMES[s.g], over = Core.status(s).over
   const text = `${emoji} ${name}: ${over ? 'game over' : 'your turn'}\n${LINK}${code}`
+  // Straight into the chat with them, already typed out: all that's left is the send button
+  if (replyTo && phone && !other) {
+    location.href = `sms:${replyTo}${phone === 'apple' ? '&' : '?'}body=${encodeURIComponent(text)}`
+    ui.hint('Just hit send in your texts. When they play, you get a new link')
+    ui.buttons([{ text: 'Another way', run: b => send(s, b, true) }, { text: 'Open it again', main: true, run: b => send(s, b) }])
+    return
+  }
   if (navigator.share) { try { await navigator.share({ text }); done() } catch (e) { if (e && e.name !== 'AbortError') copy() } } else copy()
-  function done() { ui.hint('Sent. When they play, they text you a new link'); ui.buttons([{ text: 'Send again', run: () => send(s) }]) }
+  function done() { ui.hint('Sent. When they play, they text you a new link'); ui.buttons([{ text: 'Send again', run: b => send(s, b, other) }]) }
   async function copy() { try { await navigator.clipboard.writeText(text); button && (button.textContent = 'Copied. Paste it in your chat') } catch (e) { ui.hint(text) } }
 }
 
@@ -122,7 +131,9 @@ $('x').onclick = () => { if (app) app.close(); else { ui.game = null; ui.big('')
 
 /** #f1.… = a game someone sent, #new-f = start one, nothing = pick one. */
 function start() {
-  const h = decodeURIComponent(location.hash.slice(1)), fresh = /^new-([fdpw])$/.exec(h)
+  let h = ''; try { h = decodeURIComponent(location.hash.slice(1)) } catch (e) { h = '?' }
+  const l = Core.split(h); h = l.code; replyTo = app ? null : l.to
+  const fresh = /^new-([fdpw])$/.exec(h)
   if (fresh) return begin(Core.create(fresh[1]))
   const s = Core.decode(h)
   if (s) return begin(s, app ? !!info.waiting : !!disk.get('sent.' + h))

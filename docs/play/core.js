@@ -141,6 +141,14 @@
     return s
   }
   const encode = s => sign(body(s))
+  /** A link from Orbit can end in ~ and the number to text the turn back to. Two check letters, so a link that got cut off never texts a stranger. */
+  function split(hash) {
+    const [code, tail] = String(hash).split('~'), m = /^([a-z0-9]{5,10})([a-z0-9]{2})$/.exec(tail || '')
+    if (!m) return { code, to: null }
+    const t = code + '~' + m[1], digits = String(parseInt(m[1], 36)), abc = 'abcdefghijklmnopqrstuvwxyz0123456789'
+    let n = 7; for (let i = 0; i < t.length; i++) n = (n * 31 + t.charCodeAt(i)) % 1296
+    return { code, to: abc[Math.floor(n / 36)] + abc[n % 36] === m[2] && /^[1-9][0-9]{7,14}$/.test(digits) ? '+' + digits : null }
+  }
   function body(s) {
     const head = `${s.g}1.${s.id}.${s.turn}.`
     if (s.g === 'f') return head + s.moves
@@ -207,7 +215,7 @@
   }
 
   const NAMES = { f: ['Four in a row', '🔴'], p: ['Cup pong', '🏓'], d: ['Darts', '🎯'], w: ['Word hunt', '🔤'] }
-  const api = { COLS, ROWS, SECTORS, CUPS, CUP_R, RIM, BALL, START, NAMES, board, line, dartPos, dartAt, dartScore, dartsLeft, shotVel, shotFrom, throwBall, count, moreShots, letters, near, solve, wordPoints, create, sign, encode, decode, play, status }
+  const api = { split, COLS, ROWS, SECTORS, CUPS, CUP_R, RIM, BALL, START, NAMES, board, line, dartPos, dartAt, dartScore, dartsLeft, shotVel, shotFrom, throwBall, count, moreShots, letters, near, solve, wordPoints, create, sign, encode, decode, play, status }
   if (typeof module !== 'undefined') module.exports = api
   else root.Core = api
 })(typeof window === 'undefined' ? globalThis : window)

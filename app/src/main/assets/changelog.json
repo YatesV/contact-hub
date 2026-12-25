@@ -3,6 +3,15 @@
   "updates": [
     {
       "build": "next",
+      "date": "2026-12-25T20:00",
+      "title": "One tap to text a game back",
+      "notes": [
+        "Friends without Orbit now get a Text it back button after their turn. It opens a text to you with their turn already in it, so they just hit send",
+        "This works by putting your number in the game links you send. Change it or leave it out in + → Games. Group chats never include it"
+      ]
+    },
+    {
+      "build": 71,
       "date": "2026-12-25T19:00",
       "title": "Games in your texts, share your look & call previews",
       "notes": [

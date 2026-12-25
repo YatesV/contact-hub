@@ -82,6 +82,7 @@ import com.yatesv.contacthub.Hub
 import com.yatesv.contacthub.data.Games
 import com.yatesv.contacthub.data.Games.Kind
 import com.yatesv.contacthub.data.Games.Role
+import com.yatesv.contacthub.data.Phone
 import com.yatesv.contacthub.engine.GameLog
 import com.yatesv.contacthub.engine.SendQueue
 import kotlinx.coroutines.launch
@@ -217,6 +218,9 @@ fun GamePicker(key: String, them: String, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val (won, lost) = remember(key) { GameLog.tally(ctx, key) }
     var up by remember { mutableStateOf<Boolean?>(true) }
+    var mine by remember { mutableStateOf(GameLog.replyTo(ctx)) }
+    var edit by remember { mutableStateOf(false) }
+    if (edit) ReplyNumberDialog(mine, { edit = false }) { mine = it; GameLog.setReplyTo(ctx, it); edit = false }
     LaunchedEffect(Unit) { up = GameLog.pageIsUp(ctx) }
     ModalBottomSheet(onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).navigationBarsPadding().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -239,10 +243,34 @@ fun GamePicker(key: String, them: String, onDismiss: () -> Unit) {
                 }
             }
             Text(if (up == false) "The web page for people without Orbit isn't online yet. Until it is, only friends with Orbit can play."
-                else "Take your turn, send it, and they play back. No Orbit? They tap the link and play in their browser, on iPhone too.",
+                else "No Orbit? They tap the link and play in their browser, on iPhone too.",
                 style = MaterialTheme.typography.bodySmall, color = if (up == false) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+            // A group has no single number to text back
+            if (!Phone.isGroupKey(key)) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest).clickable(onClickLabel = "Change") { edit = true }.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (mine.isBlank()) "Add your number so they can text their turn back in one tap" else "Their turn gets texted back to ${Phone.pretty(mine)}", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Text(if (mine.isBlank()) "Add" else "Change", Modifier.padding(start = 12.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+            }
         }
     }
+}
+
+/** Your number goes in the links of games you send, so it's yours to fix or leave out. */
+@Composable
+private fun ReplyNumberDialog(now: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    val ctx = LocalContext.current
+    var text by remember { mutableStateOf(if (now.isBlank()) "" else Phone.pretty(now)) }
+    val full = Games.full(text, GameLog.country(ctx))
+    androidx.compose.material3.AlertDialog(onDismiss, title = { Text("Your number") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("It goes in the game links you send, so a friend without Orbit gets a button that texts their turn back to you. Leave it empty to keep it out.")
+                androidx.compose.material3.OutlinedTextField(text, { text = it }, singleLine = true, isError = text.isNotBlank() && full == null,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Phone),
+                    supportingText = { if (text.isNotBlank() && full == null) Text("Type the whole number. Outside the US, start with + and the country code") })
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton({ onSave(full.orEmpty()) }, enabled = text.isBlank() || full != null) { Text("Save") } },
+        dismissButton = { androidx.compose.material3.TextButton(onDismiss) { Text("Cancel") } })
 }
 
 // ---------------- Playing ----------------
@@ -292,7 +320,7 @@ fun GameOverlay() {
     fun send(code: String) {
         if (closing || Games.decode(code) == null) return
         Haptics.confirm(view); SendSound.play()
-        SendQueue.add(ctx, g.key, Games.text(code), undoMs = Hub.settings.value.undoSeconds * 1000L)
+        SendQueue.add(ctx, g.key, Games.text(code, if (Phone.isGroupKey(g.key)) null else GameLog.replyTo(ctx)), undoMs = Hub.settings.value.undoSeconds * 1000L)
         close()
     }
     BackHandler { close() }

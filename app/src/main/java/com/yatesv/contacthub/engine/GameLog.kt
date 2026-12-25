@@ -27,6 +27,12 @@ object GameLog {
     fun tally(ctx: Context, key: String): Pair<Int, Int> =
         prefs(ctx).getStringSet(key, emptySet()).orEmpty().let { s -> s.count { it.endsWith(":w") } to s.count { it.endsWith(":l") } }
 
+    /** The number friends without Orbit text their turn back to, "" = none. Yours to change; otherwise the SIM's, when there's only one it could be. */
+    fun replyTo(ctx: Context): String = prefs(ctx).getString("replyTo", null) ?: HubSms.myNumbers(ctx).singleOrNull()?.let { Games.full(it, country(ctx)) }.orEmpty()
+    fun setReplyTo(ctx: Context, number: String) = prefs(ctx).edit().putString("replyTo", number).apply()
+    fun country(ctx: Context): String = ctx.getSystemService(android.telephony.TelephonyManager::class.java)?.let { t -> t.simCountryIso.orEmpty().ifBlank { t.networkCountryIso.orEmpty() } }.orEmpty()
+        .ifBlank { java.util.Locale.getDefault().country }
+
     /** False when the page people without Orbit play on is missing, so you know before sending them a dead link. Null = can't tell. */
     suspend fun pageIsUp(ctx: Context): Boolean? = withContext(Dispatchers.IO) {
         if (prefs(ctx).getBoolean("pageUp", false)) return@withContext true

@@ -5,12 +5,14 @@
 //   d1.<id>.<turn>.<left A>.<left B>.<left before>.<darts>         darts, 301
 //   p1.<id>.<turn>.<cups A>.<cups B>.<shots>                       cup pong
 //   w1.<id>.<turn>.<board seed>.<score>-<words>-<best>[.<same>]    word hunt
+//   <letter>1.<id>.<turn>.<winner>.<before>.<moves>                the other fourteen, see more.js
 // Each ends in .<check letter>, so a link that got cut off or changed on the way is noticed (and never ends in a
 // dash, which some texting apps leave out of links).
 // <turn> counts finished turns. A (player 0) started the game, so whoever gets the link plays as turn % 2.
 // Links come from texts, so decode() trusts nothing: anything that couldn't happen in a real game is null.
 (function (root) {
   'use strict'
+  const More = typeof module !== 'undefined' ? require('./more.js') : root.More
   const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
   const enc = v => { v = Math.max(0, Math.min(4095, Math.round(v))); return B64[v >> 6] + B64[v & 63] }
   const dec = s => B64.indexOf(s[0]) * 64 + B64.indexOf(s[1])
@@ -134,6 +136,7 @@
   // ---- Links
   function create(g, seed) {
     const s = { g, id: newId(), turn: 0 }
+    if (More.R[g]) return { ...s, ...More.create(g, seed) }
     if (g === 'f') s.moves = ''
     if (g === 'd') { s.left = [301, 301]; s.before = 301; s.darts = [] }
     if (g === 'p') { s.cups = [63, 63]; s.shots = [] }
@@ -158,9 +161,10 @@
     return out
   }
   /** Whether [b] is the same game as [a], further along. */
-  const later = (a, b) => !!a && !!b && a.g === b.g && a.id === b.id && b.turn > a.turn && (a.g !== 'f' || b.moves.startsWith(a.moves)) && (a.g !== 'w' || a.seed === b.seed)
+  const later = (a, b) => !!a && !!b && a.g === b.g && a.id === b.id && b.turn > a.turn && (a.g !== 'f' || b.moves.startsWith(a.moves)) && (!More.R[a.g] || b.turn > a.turn + 1 || More.R[a.g].pack(a.st) === More.R[a.g].pack(b.before)) && (a.g !== 'w' || a.seed === b.seed)
   function body(s) {
     const head = `${s.g}1.${s.id}.${s.turn}.`
+    if (More.R[s.g]) return head + More.body(s)
     if (s.g === 'f') return head + s.moves
     if (s.g === 'd') return head + `${s.left[0]}.${s.left[1]}.${s.before}.` + s.darts.map(d => enc(d.x) + enc(d.y)).join('')
     if (s.g === 'p') return head + `${s.cups[0]}.${s.cups[1]}.` + s.shots.map(t => enc(t.a) + enc(t.b) + (t.hit < 0 ? '-' : t.hit)).join('')
@@ -171,9 +175,10 @@
     const cut = text.lastIndexOf('.')
     if (cut < 0 || sign(text.slice(0, cut)) !== text) return null
     const p = text.slice(0, cut).split('.'), g = (p[0] || '')[0]
-    if (!/^[fdpw]1$/.test(p[0] || '') || !/^[a-z0-9]{5}$/.test(p[1] || '')) return null
-    const turn = int(p[2] || '', 200)
+    if (!/^[a-z]1$/.test(p[0] || '') || !NAMES[g] || !/^[a-z0-9]{5}$/.test(p[1] || '')) return null
+    const turn = int(p[2] || '', More.R[g] ? 999 : 200)
     if (turn < 1) return null
+    if (More.R[g]) return More.read({ g, id: p[1], turn }, p.slice(3))
     const s = { g, id: p[1], turn }, last = (turn - 1) % 2
     if (g === 'f') {
       if (p.length !== 4 || !/^[0-6]{1,42}$/.test(p[3]) || p[3].length !== turn || !board(p[3])) return null
@@ -206,6 +211,7 @@
     p: (s, shots) => { const me = s.turn % 2, cups = [...s.cups]; shots.forEach(t => { if (t.hit >= 0) cups[1 - me] &= ~(1 << t.hit) }); return { ...s, turn: s.turn + 1, cups, shots } },
     w: (s, r) => ({ ...s, turn: s.turn + 1, results: [...s.results, r] }),
   }
+  Object.keys(More.R).forEach(g => { play[g] = More.play })
   /** Two shots a turn, and two more each time both of a pair go in. */
   function moreShots(shots) {
     if (shots.length % 2) return true
@@ -215,6 +221,7 @@
   /** winner: 0, 1, -1 for a draw. */
   function status(s) {
     if (!s.turn) return { over: false }
+    if (More.R[s.g]) return More.status(s)
     const last = (s.turn - 1) % 2
     if (s.g === 'f') { const l = line(board(s.moves), +s.moves[s.moves.length - 1]); return l ? { over: true, winner: last, line: l } : { over: s.moves.length === 42, winner: -1 } }
     if (s.g === 'd') return { over: s.left[last] === 0, winner: last }
@@ -224,7 +231,8 @@
     return { over: true, winner: d === 0 ? -1 : d > 0 ? 0 : 1 }
   }
 
-  const NAMES = { f: ['Four in a row', '🔴'], p: ['Cup pong', '🏓'], d: ['Darts', '🎯'], w: ['Word hunt', '🔤'] }
+  const { b, g: golf, h, ...rest } = More.NAMES
+  const NAMES = { b, p: ['Cup pong', '🏓'], g: golf, h, d: ['Darts', '🎯'], f: ['Four in a row', '🔴'], w: ['Word hunt', '🔤'], ...rest }
   const api = { split, later, COLS, ROWS, SECTORS, CUPS, CUP_R, RIM, BALL, START, NAMES, board, line, dartPos, dartAt, dartScore, dartsLeft, shotVel, shotFrom, throwBall, count, moreShots, letters, near, solve, wordPoints, create, sign, encode, decode, play, status }
   if (typeof module !== 'undefined') module.exports = api
   else root.Core = api

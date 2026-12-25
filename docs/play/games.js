@@ -452,11 +452,13 @@ function PongGame(ui) {
 }
 
 // ------------------------------------------------------------------ Word hunt
+let allWords = null
+const loadWords = async () => { if (!allWords) { const l = (await (await fetch('words.txt')).text()).split('\n').map(w => w.trim()).filter(Boolean); allWords = { list: l, set: new Set(l) } } return allWords }
 function WordsGame(ui) {
   const SECONDS = 75
   let cells = Core.letters(ui.s.seed), words = null, path = [], on = false, ends = 0, found = [], score = 0, cell = 0, ox = 0, oy = 0, note = null, dragging = false, pt = null, lastTick = 0
   const cam = Cam(), tile = outline(0.9, 0.9, 0.19), tray = outline(4.42, 4.42, 0.4), LOW = 0.32, lift = Array(16).fill(0), flip = Array(16).fill(0)
-  const load = () => words ? Promise.resolve() : fetch('words.txt').then(r => r.text()).then(t => { const l = t.split('\n').map(w => w.trim()).filter(Boolean); words = { list: l, set: new Set(l) } })
+  const load = () => loadWords().then(w => { words = w })
   const size = () => {
     const a = ui.area; cell = Math.min((a.w - 20) / 4.95, (a.h - 104) / 4.35); ox = a.x + (a.w - cell * 4.2) / 2
     // Lying on a table, seen from your side of it

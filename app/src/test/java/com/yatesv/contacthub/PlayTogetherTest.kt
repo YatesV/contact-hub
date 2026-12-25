@@ -61,7 +61,7 @@ class GamesTest {
 
     @Test fun agreesWithTheWebPage() {
         val lines = javaClass.getResource("/games.txt")!!.readText().trim().lines()
-        assertTrue(lines.size > 100); assertEquals("every game", setOf('f', 'p', 'd', 'w'), lines.filter { !it.endsWith("bad") }.map { it[0] }.toSet())
+        assertTrue(lines.size > 100); assertEquals("every game", Games.Kind.entries.map { it.id }.toSet(), lines.filter { !it.endsWith("bad") }.map { it[0] }.toSet())
         lines.forEach { l ->
             val (c, want) = l.split(' '); val s = Games.decode(c)
             if (want == "bad") assertNull(l, s) else { assertNotNull(l, s); assertEquals(l, if (want == "open") null else want.toInt(), s!!.winner) }
@@ -147,6 +147,17 @@ class PlayTogetherTest {
         assertEquals("tapping an old turn opens the newest", GameHost.Open(jake, Games.sign("f1.abcde.2.33"), "Jake", false), GameHost.open)
     }
 
+    @Test fun theNewerGamesInAChat() {
+        val lines = javaClass.getResource("/games.txt")!!.readText().trim().lines().map { it.split(' ') }
+        fun pick(g: Char, end: String) = lines.first { it[0][0] == g && it[1] == end }[0]
+        val chess = pick('c', "open"); val golf = lines.first { it[0][0] == 'g' && it[1] in "01" }
+        phone(text(Games.text(golf[0]), 60, 2), text(Games.text(chess), 5, if (Games.decode(chess)!!.last == 0) 1 else 2))
+        rule.setContent { HubTheme { ChatScreen(jake) } }
+        waitFor("Your turn"); assertTrue(shown("Chess")); assertTrue(shown("Mini golf")); assertFalse("no bare link", shown("yatesv.github.io"))
+        // Every kind has its own name and symbol, and a label that's read back
+        Games.Kind.entries.forEach { k -> val t = Games.text(pick(k.id, "open")); assertEquals("${k.emoji} ${k.title}: your turn", Games.label(t)); assertEquals("", Games.extra(t)) }
+    }
+
     @Test fun yourNumberIsYoursToChange() {
         GameLog.setReplyTo(Hub.app, "+13375550199"); assertEquals("+13375550199", GameLog.replyTo(Hub.app))
         phone(text("hey", 5, 1))
@@ -176,7 +187,7 @@ class PlayTogetherTest {
     }
 
     @Test fun theGamesPageIsInsideTheApp() {
-        listOf("index.html", "core.js", "games.js", "live.js", "ui.js", "words.txt", "words-license.txt").forEach { f ->
+        listOf("index.html", "more.js", "core.js", "games.js", "boards.js", "action.js", "live.js", "ui.js", "words.txt", "words-license.txt").forEach { f ->
             assertEquals(f, java.io.File("../docs/play/$f").readText(), Hub.app.assets.open("play/$f").bufferedReader().readText())
         }
     }

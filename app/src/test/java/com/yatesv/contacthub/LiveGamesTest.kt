@@ -113,6 +113,17 @@ class LiveGamesTest {
         val e = LiveLock.turn(LiveLock.side(key, 'a'), sealed, now / 1000).second; listOf("abcde", "3375550101", key).forEach { assertFalse(it in e) }
     }
 
+    @Test fun everyGamePlaysLive() {
+        val all = javaClass.getResource("/games.txt")!!.readText().trim().lines().map { it.split(' ') }.filter { it[1] == "open" }.map { it[0] }
+        Games.Kind.entries.filter { !it.drawn }.forEach { k ->
+            val one = all.first { it[0] == k.id && it.split('.')[2] == "1" }; val id = one.split('.')[1]
+            learned(one, mine = true); assertFalse(k.title, LiveGames.games.value["${k.id}$id"]!!.myTurn)
+            // Basketball and anagrams end with the second turn, the rest have one here
+            val two = all.firstOrNull { it.startsWith("${k.id}1.$id.2.") } ?: return@forEach
+            assertEquals(k.title, setOf("${k.id}$id"), take(two)); assertTrue(k.title, LiveGames.games.value["${k.id}$id"]!!.myTurn)
+        }
+    }
+
     @Test fun onlyTheRealNextTurnCounts() {
         learned(c("f1.abcde.1.3"), mine = true); assertEquals(0, LiveGames.games.value["fabcde"]!!.me); val none = emptySet<String>()
         listOf("hello", "", c("f1.abcde.1.3"), c("f1.abcde.2.43"), c("f1.abcde.3.334"), c("f1.zzzzz.2.33"), "f1.abcde.2.33.x").forEach { assertEquals(it, none, take(it)) }

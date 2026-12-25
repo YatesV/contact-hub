@@ -82,6 +82,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.webkit.WebViewAssetLoader
 import com.yatesv.contacthub.Hub
+import com.yatesv.contacthub.R
 import com.yatesv.contacthub.data.Games
 import com.yatesv.contacthub.data.Games.Kind
 import com.yatesv.contacthub.data.Games.Role
@@ -153,6 +154,7 @@ private fun PlayPill(text: String, calm: Boolean = false) {
 /** A small picture of the game as it stands. With no [s], the picture for starting a [kind]. */
 @Composable
 fun GameArt(s: Games.State?, modifier: Modifier = Modifier, kind: Kind = s?.kind ?: Kind.FOUR) {
+    pictures[kind]?.let { androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(it), null, modifier); return }
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
     fun DrawScope.words(text: String, center: Offset, size: Float, color: Color) {
         val m = measurer.measure(text, androidx.compose.ui.text.TextStyle(color = color, fontWeight = FontWeight.ExtraBold, fontSize = (size / density / fontScale).sp), maxLines = 1)
@@ -219,7 +221,7 @@ fun GameArt(s: Games.State?, modifier: Modifier = Modifier, kind: Kind = s?.kind
             Kind.WORDS -> {
                 if (s != null && s.winner != null) s.scores.forEachIndexed { i, n -> words("%,d".format(n), Offset(size.width / 2, size.height * (0.3f + 0.4f * i)), size.height * 0.27f, players[i]) }
                 else {
-                    val t = size.height * 0.4f; val gap = size.height * 0.06f; val deep = t * 0.14f; val o = Offset((size.width - t * 4 - gap * 3) / 2, (size.height - t * 2 - gap - deep) / 2)
+                    val t = minOf(size.height * 0.4f, size.width * 0.225f); val gap = t * 0.14f; val deep = t * 0.14f; val o = Offset((size.width - t * 4 - gap * 3) / 2, (size.height - t * 2 - gap - deep) / 2)
                     (if (s == null) "WORDHUNT" else "????????").forEachIndexed { i, ch ->
                         // Raised blocks; the first word stands up higher
                         val lit = s == null && i < 4; val p = o + Offset((i % 4) * (t + gap), (i / 4) * (t + gap) - if (lit) deep * 0.6f else 0f); val d = if (lit) deep * 1.6f else deep
@@ -230,9 +232,28 @@ fun GameArt(s: Games.State?, modifier: Modifier = Modifier, kind: Kind = s?.kind
                     }
                 }
             }
+            else -> {}
         }
     }
 }
+
+/** The games that aren't drawn from their link: pictures taken from the games themselves. */
+private val pictures = mapOf(
+    Kind.POOL to R.drawable.game_pool,
+    Kind.GOLF to R.drawable.game_golf,
+    Kind.HOOPS to R.drawable.game_hoops,
+    Kind.ARCHERY to R.drawable.game_archery,
+    Kind.SEA to R.drawable.game_sea,
+    Kind.KNOCK to R.drawable.game_knock,
+    Kind.CHESS to R.drawable.game_chess,
+    Kind.CHECKERS to R.drawable.game_checkers,
+    Kind.REVERSI to R.drawable.game_reversi,
+    Kind.MANCALA to R.drawable.game_mancala,
+    Kind.DOTS to R.drawable.game_dots,
+    Kind.FIVE to R.drawable.game_five,
+    Kind.FILLER to R.drawable.game_filler,
+    Kind.ANAGRAMS to R.drawable.game_anagrams,
+)
 
 private val darks = listOf(Color(0xFFA3142C), Color(0xFFB87400))
 private val lights = listOf(Color(0xFFFFC0C6), Color(0xFFFFF3B8))
@@ -287,21 +308,20 @@ fun GamePicker(key: String, them: String, onDismiss: () -> Unit) {
     var live by remember { mutableStateOf(LiveGames.on(ctx)) }
     LaunchedEffect(Unit) { up = GameLog.pageIsUp(ctx) }
     ModalBottomSheet(onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).navigationBarsPadding().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).navigationBarsPadding().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Play a game", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                 if (won + lost > 0) Text("You $won, $them $lost", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
             }
-            Kind.entries.chunked(2).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Kind.entries.chunked(3).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { k ->
                         val src = remember { MutableInteractionSource() }
-                        Column(Modifier.weight(1f).pressScale(src, 0.95f).clip(RoundedCornerShape(22.dp)).background(nightSky)
-                            .clickable(src, null, onClickLabel = "Start") { onDismiss(); GameHost.open = GameHost.Open(key, "new-${k.id}", them, false) }.padding(14.dp)) {
-                            GameArt(null, Modifier.fillMaxWidth().height(92.dp), k)
-                            Spacer(Modifier.height(10.dp))
-                            Text(k.title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                            Text(k.how, color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp, lineHeight = 16.sp, minLines = 2)
+                        Column(Modifier.weight(1f).pressScale(src, 0.95f).clip(RoundedCornerShape(18.dp)).background(nightSky)
+                            .clickable(src, null, onClickLabel = k.how) { onDismiss(); GameHost.open = GameHost.Open(key, "new-${k.id}", them, false) }.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            GameArt(null, Modifier.fillMaxWidth().height(66.dp), k)
+                            Spacer(Modifier.height(7.dp))
+                            Text(k.title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, letterSpacing = 0.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }

@@ -10,10 +10,27 @@ object Games {
     const val PAGE = "https://yatesv.github.io/contact-hub/play/"
 
     enum class Kind(val id: Char, val title: String, val emoji: String, val how: String) {
-        FOUR('f', "Four in a row", "🔴", "Line up four before they do"),
+        POOL('b', "Pool", "🎱", "Sink your balls, then the 8"),
         PONG('p', "Cup pong", "🏓", "Flick the ball into every cup"),
+        GOLF('g', "Mini golf", "⛳", "Three holes, fewest shots wins"),
+        HOOPS('h', "Basketball", "🏀", "40 seconds each, most points wins"),
         DARTS('d', "Darts", "🎯", "From 301 down to exactly 0"),
+        FOUR('f', "Four in a row", "🔴", "Line up four before they do"),
         WORDS('w', "Word hunt", "🔤", "Same letters, 75 seconds each"),
+        ARCHERY('a', "Archery", "🏹", "Aim against the wind"),
+        SEA('s', "Sea battle", "🚢", "Find and sink their ships"),
+        KNOCK('k', "Knockout", "🐧", "Slide them off the ice"),
+        CHESS('c', "Chess", "♟️", "Checkmate the king"),
+        CHECKERS('x', "Checkers", "🏁", "Jump all of their pieces"),
+        REVERSI('r', "Reversi", "⚫", "Trap their pieces to flip them"),
+        MANCALA('m', "Mancala", "🫘", "Fill your store with stones"),
+        DOTS('o', "Dots and boxes", "🟦", "Close the most boxes"),
+        FIVE('i', "Five in a row", "⚪", "Line up five before they do"),
+        FILLER('l', "Filler", "🎨", "Take over the board by color"),
+        ANAGRAMS('n', "Anagrams", "🔠", "Six letters, 60 seconds each");
+
+        /** Drawn from the link here (the first four). The others have a picture, and the page checks every move (docs/play/more.js). */
+        val drawn get() = this in setOf(FOUR, PONG, DARTS, WORDS)
     }
 
     /** The game after [turn] finished turns. [winner]: null = still going, -1 = tie, 0 = whoever started it, 1 = the other one. */
@@ -70,7 +87,7 @@ object Games {
     private val liveKey = Regex(Regex.escape(PAGE) + "#[A-Za-z0-9._-]{8,220}~k([a-z0-9]{12})(?![a-z0-9])")
     /** The key of the live game a message's link belongs to. */
     fun keyIn(body: String): String? = if (PAGE !in body) null else liveKey.find(Quote.split(body).second)?.groupValues?.get(1)
-    private val header = Regex("^(?:🔴|🏓|🎯|🔤) [A-Za-z ]{4,20}: (?:your turn|game over)$")
+    private val header = Regex("^(?:${Kind.entries.joinToString("|") { Regex.escape("${it.emoji} ${it.title}") }}): (?:your turn|game over)$")
 
     fun find(body: String): State? = if (PAGE !in body) null else link.find(Quote.split(body).second)?.let { decode(it.groupValues[1]) }
 
@@ -99,7 +116,7 @@ object Games {
         val p = code.substring(0, cut).split('.')
         val kind = Kind.entries.firstOrNull { p[0] == "${it.id}1" } ?: return null
         if (p.size < 4 || !Regex("[a-z0-9]{5}").matches(p[1])) return null
-        val turn = int(p[2], 200); if (turn < 1) return null
+        val turn = int(p[2], if (kind.drawn) 200 else 999); if (turn < 1) return null
         val last = (turn - 1) % 2
         fun state(winner: Int?) = State(code, kind, p[1], turn, winner)
         return when (kind) {
@@ -125,6 +142,10 @@ object Games {
                 if (turn > 2 || p.size != 4 + turn || int(p[3], 999_999_999) < 0) return null
                 val scores = p.drop(4).map { r -> Regex("([0-9]{1,6})-[0-9]{1,3}-([a-z]{3,16})?").matchEntire(r)?.groupValues?.get(1)?.toInt() ?: return null }
                 state(if (turn < 2) null else if (scores[0] == scores[1]) -1 else if (scores[0] > scores[1]) 0 else 1).copy(scores = scores)
+            }
+            else -> {
+                if (p.size != 6 || !Regex("[A-Za-z0-9_-]{0,90}").matches(p[4]) || !Regex("[A-Za-z0-9_-]{1,200}").matches(p[5])) return null
+                state(when (p[3]) { "-" -> null; "a" -> 0; "b" -> 1; "t" -> -1; else -> return null })
             }
         }
     }

@@ -162,7 +162,7 @@ object LiveGames {
         val o = LiveLock.unseal(key, sealed)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return emptySet()
         load(ctx)
         val time = minOf(left, System.currentTimeMillis()); val moved = LinkedHashSet<String>()
-        Regex("([fdpw][a-z0-9]{5})\\.([0-9]{1,3})").matchEntire(o.optString("g"))?.let { m ->
+        Regex("([a-z][a-z0-9]{5})\\.([0-9]{1,3})").matchEntire(o.optString("g"))?.let { m ->
             val (name, turn) = m.destructured; val g = games.value[name] ?: return@let
             if (g.key != key || turn.toInt() !in 1..(g.state?.turn ?: 0) || (turn.toInt() - 1) % 2 != g.me) return@let
             heard.merge(key, time, ::maxOf); answers["$name.$turn"]?.complete(Unit)

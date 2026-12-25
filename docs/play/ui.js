@@ -21,6 +21,8 @@ const ui = {
   s: null, me: 0, them: info.them || 'They', heard: false, w: 0, h: 0, dpr: 1, area: { x: 0, y: 0, w: 0, h: 0 }, game: null, bits: [],
   /** Where you're looking from, -1 to 1 each way: follows the phone as you tilt it, and drifts a little on its own. */
   look: { x: 0, y: 0 },
+  /** 0 to 1: how much a big title is showing, so boards can make room for it. */
+  crown: 0,
   hint(t) { $('hint').textContent = t },
   buttons(list) {
     const box = $('btns'); box.textContent = ''
@@ -48,9 +50,12 @@ const ui = {
   },
 }
 
+/** Games where the final score says something. */
+const SHOWS = 'gharmoln'
 function result(s, st) {
   const won = st.winner === ui.me, draw = st.winner < 0
-  const small = s.g === 'w' ? `${s.results[ui.me].score.toLocaleString()} to ${s.results[1 - ui.me].score.toLocaleString()}` + (s.results[1 - ui.me].best ? `. Their best word: ${s.results[1 - ui.me].best.toUpperCase()}` : '') : ''
+  const small = s.g === 'w' ? `${s.results[ui.me].score.toLocaleString()} to ${s.results[1 - ui.me].score.toLocaleString()}` + (s.results[1 - ui.me].best ? `. Their best word: ${s.results[1 - ui.me].best.toUpperCase()}` : '')
+    : SHOWS.includes(s.g) ? (n => `${n[ui.me].toLocaleString()} to ${n[1 - ui.me].toLocaleString()}${s.g === 'g' ? ' strokes' : ''}`)(More.R[s.g].score(s.st)) : ''
   ui.big(draw ? "It's a tie" : won ? 'You win!' : `${ui.them} ${info.them ? 'wins' : 'win'}`, small)
   if (won) { ui.buzz('win'); for (let i = 0; i < 4; i++) setTimeout(() => ui.burst(ui.w * (0.2 + 0.2 * i), ui.h * 0.3, 40), i * 160) }
 }
@@ -133,7 +138,7 @@ function begin(s, waiting) {
   waitingOn = null; ui.s = s; ui.bits = []; ui.big(''); ui.buttons([]); ui.hint('')
   ui.me = s.turn ? (waiting ? (s.turn - 1) % 2 : s.turn % 2) : 0
   document.title = Core.NAMES[s.g][0]
-  ;[0, 1].forEach(i => $('p' + i).style.setProperty('--c', COLORS[i]))
+  ;[0, 1].forEach(i => $('p' + i).style.setProperty('--c', (TINT[s.g] || COLORS)[i]))
   $('menu').style.display = 'none'
   ui.game = GAMES[s.g](ui); ui.scores(); ui.active(-1)
   run(s, waiting)
@@ -148,7 +153,7 @@ async function run(s, waiting) {
   }
   if (s.turn) {
     ui.active(1 - ui.me)
-    if (s.g !== 'w') ui.hint(info.them ? `${info.them}'s turn` : 'Their turn')
+    if (!'whn'.includes(s.g)) ui.hint(info.them ? `${info.them}'s turn` : 'Their turn')
     await game.replay()
     if (ui.game !== game) return
     ui.scores()
@@ -160,8 +165,8 @@ async function run(s, waiting) {
 
 function menu() {
   const m = $('menu'); m.textContent = ''; m.style.display = 'flex'
-  const h = document.createElement('h1'); h.textContent = 'Pick a game'; m.appendChild(h)
-  Object.keys(Core.NAMES).forEach(g => { const b = document.createElement('button'), e = document.createElement('em'); e.textContent = Core.NAMES[g][1]; b.append(e, Core.NAMES[g][0]); b.onclick = () => begin(Core.create(g)); m.appendChild(b) })
+  const h = document.createElement('h1'), grid = document.createElement('div'); h.textContent = 'Pick a game'; m.append(h, grid)
+  Object.keys(Core.NAMES).forEach(g => { const b = document.createElement('button'), e = document.createElement('em'); e.textContent = Core.NAMES[g][1]; b.append(e, Core.NAMES[g][0]); b.onclick = () => begin(Core.create(g)); grid.appendChild(b) })
 }
 
 function fit() {
@@ -178,6 +183,7 @@ function frame(now) {
   c2.fillStyle = g; c2.fillRect(0, 0, ui.w, ui.h)
   const k = 1 - Math.pow(0.01, dt), drift = calm ? 0 : 0.16
   ui.look.x += ((lean ? lean.x : 0) + Math.sin(now / 2600) * drift - ui.look.x) * k; ui.look.y += ((lean ? lean.y : 0) + Math.sin(now / 3700) * drift - ui.look.y) * k
+  ui.crown += (($('big').classList.contains('on') ? 1 : 0) - ui.crown) * k
   if (ui.game) ui.game.draw(c2, now, dt)
   ui.bits = ui.bits.filter(b => (b.t += dt) < 1.8)
   ui.bits.forEach(b => { b.vy += 620 * dt; b.vx *= 0.985; b.x += b.vx * dt; b.y += b.vy * dt; b.r += dt * 7; c2.save(); c2.globalAlpha = Math.min(1, (1.8 - b.t) * 2); c2.translate(b.x, b.y); c2.rotate(b.r); c2.fillStyle = b.c; c2.fillRect(-b.s / 2, -b.s / 3, b.s, b.s * 0.66); c2.restore() })
@@ -205,8 +211,8 @@ $('x').onclick = () => { if (app) app.close(); else { ui.game = null; ui.big('')
 async function start() {
   let h = ''; try { h = decodeURIComponent(location.hash.slice(1)) } catch (e) { h = '?' }
   const l = Core.split(h); h = l.code; if (l.to || l.key || !live) replyTo = app ? null : l.to
-  const fresh = /^new-([fdpw])$/.exec(h)
-  if (fresh) return begin(Core.create(fresh[1]))
+  const fresh = /^new-([a-z])$/.exec(h)
+  if (fresh && Core.NAMES[fresh[1]]) return begin(Core.create(fresh[1]))
   const s = Core.decode(h)
   if (s && !app && l.key) {
     // The link stays good for the whole game: go on from the newest turn, wherever that is

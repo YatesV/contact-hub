@@ -58,7 +58,7 @@
         const was = seen.get(s.g + s.id); if (was && !Core.later(was, s)) return
         seen.set(s.g + s.id, s); last = s; if (theirs) on.turn(s)
       })
-      const got = theirs && /^([fdpw][a-z0-9]{5})\.(\d{1,3})$/.exec(m.g || ''); if (got) on.got(got[1], +got[2])
+      const got = theirs && /^([a-z][a-z0-9]{5})\.(\d{1,3})$/.exec(m.g || ''); if (got) on.got(got[1], +got[2])
     }
     function connect(url, tries) {
       if (dead) return

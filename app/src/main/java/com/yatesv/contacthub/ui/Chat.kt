@@ -518,8 +518,10 @@ fun ChatScreen(key: String, onBack: () -> Unit = { Nav.back() }) {
                     if (idx >= 0) scope.launch { listState.animateScrollToItem(idx); showTimes = showTimes + msgKey }
                     else scope.launch { limit = maxOf(limit, 2000); snack.showSnackbar("That message is further back. Loading older messages…") }
                 }
-                val games = remember(msgs) { com.yatesv.contacthub.data.Games.views(msgs, isGroup) }
-                LaunchedEffect(games) { com.yatesv.contacthub.engine.GameLog.record(ctx, key, games.values) }
+                val liveAll by com.yatesv.contacthub.engine.LiveGames.games.collectAsState()
+                val live = remember(liveAll, key) { liveAll.values.filter { it.chat == key } }
+                val games = remember(msgs, live) { com.yatesv.contacthub.data.Games.views(msgs, isGroup, live) }
+                LaunchedEffect(games) { com.yatesv.contacthub.engine.GameLog.record(ctx, key, games.values); com.yatesv.contacthub.engine.LiveGames.learn(ctx, key, msgs, games) }
                 // New message at the bottom: scroll to it (unless you've scrolled up to read; then show a button)
                 val newestKey = msgs.lastOrNull()?.key
                 val newestMine = msgs.lastOrNull()?.outgoing == true
@@ -656,7 +658,7 @@ fun ChatScreen(key: String, onBack: () -> Unit = { Nav.back() }) {
                                             if (picked.isNotEmpty()) picked = if (m.key in picked) picked - m.key else picked + m.key
                                             else if (m.key.startsWith("q:") && m.status in 2..4) failedTap = queue.firstOrNull { "q:${it.id}" == m.key }
                                             else if (games[g.msgKey]?.role == com.yatesv.contacthub.data.Games.Role.WATCH) showTimes = if (m.key in showTimes) showTimes - m.key else showTimes + m.key
-                                            else { keyboard?.hide(); GameHost.open = GameHost.Open(key, g.latest.code, them, waiting = msgs.firstOrNull { it.key == g.msgKey }?.outgoing == true) }
+                                            else { keyboard?.hide(); GameHost.open = GameHost.Open(key, g.latest.code, them, waiting = if (g.me >= 0) g.latest.last == g.me else msgs.firstOrNull { it.key == g.msgKey }?.outgoing == true) }
                                         })
                                     }
                                 } } ?: remember(m.body) { com.yatesv.contacthub.data.Looks.inMessage(m.body) }?.let { l -> {
@@ -693,7 +695,8 @@ fun ChatScreen(key: String, onBack: () -> Unit = { Nav.back() }) {
                     }
                 }
 
-                UndoBar(queue.filter { it.key == key }) { q ->
+                LiveGameBar(live, games, firstName) { keyboard?.hide(); GameHost.open = it }
+                UndoBar(queue.filter { it.key == key && it.id !in com.yatesv.contacthub.engine.LiveGames.backups }) { q ->
                     if (com.yatesv.contacthub.engine.SendQueue.undo(q.id)) { text = if (text.isBlank()) q.body else q.body + "\n" + text; runCatching { focus.requestFocus() } }
                     else Hub.banner.value = "Too late, it's already sending"
                 }

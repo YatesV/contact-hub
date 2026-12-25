@@ -10,10 +10,27 @@ object Games {
     const val PAGE = "https://yatesv.github.io/contact-hub/play/"
 
     enum class Kind(val id: Char, val title: String, val emoji: String, val how: String) {
-        FOUR('f', "Four in a row", "🔴", "Line up four before they do"),
+        POOL('b', "Pool", "🎱", "Sink your balls, then the 8"),
         PONG('p', "Cup pong", "🏓", "Flick the ball into every cup"),
+        GOLF('g', "Mini golf", "⛳", "Three holes, fewest shots wins"),
+        HOOPS('h', "Basketball", "🏀", "40 seconds each, most points wins"),
         DARTS('d', "Darts", "🎯", "From 301 down to exactly 0"),
+        FOUR('f', "Four in a row", "🔴", "Line up four before they do"),
         WORDS('w', "Word hunt", "🔤", "Same letters, 75 seconds each"),
+        ARCHERY('a', "Archery", "🏹", "Aim against the wind"),
+        SEA('s', "Sea battle", "🚢", "Find and sink their ships"),
+        KNOCK('k', "Knockout", "🐧", "Slide them off the ice"),
+        CHESS('c', "Chess", "♟️", "Checkmate the king"),
+        CHECKERS('x', "Checkers", "🏁", "Jump all of their pieces"),
+        REVERSI('r', "Reversi", "⚫", "Trap their pieces to flip them"),
+        MANCALA('m', "Mancala", "🫘", "Fill your store with stones"),
+        DOTS('o', "Dots and boxes", "🟦", "Close the most boxes"),
+        FIVE('i', "Five in a row", "⚪", "Line up five before they do"),
+        FILLER('l', "Filler", "🎨", "Take over the board by color"),
+        ANAGRAMS('n', "Anagrams", "🔠", "Six letters, 60 seconds each");
+
+        /** Drawn from the link here (the first four). The others have a picture, and the page checks every move (docs/play/more.js). */
+        val drawn get() = this in setOf(FOUR, PONG, DARTS, WORDS)
     }
 
     /** The game after [turn] finished turns. [winner]: null = still going, -1 = tie, 0 = whoever started it, 1 = the other one. */
@@ -28,15 +45,49 @@ object Games {
     }
 
     /** What a message's game looks like to you. [latest] = the newest turn of this game, the one worth opening. */
-    data class View(val state: State, val role: Role, val latest: State, val msgKey: String)
-    enum class Role { PLAY, WAITING, WATCH, WON, LOST, TIE, OLD }
+    data class View(val state: State, val role: Role, val latest: State, val msgKey: String, val me: Int = -1)
 
-    fun text(code: String): String = decode(code).let { s ->
-        if (s == null) PAGE + "#" + code else "${s.kind.emoji} ${s.kind.title}: ${if (s.winner != null) "game over" else "your turn"}\n$PAGE#$code"
+    /**
+     * A game whose turns go straight between the two phones (see engine/LiveGames.kt). [key] = the secret in its links,
+     * [me] = which player you are, [live] = the newest turn came that way, so there's no text of it.
+     */
+    data class Live(val chat: String, val key: String, val code: String, val me: Int, val at: Long, val live: Boolean = false, val seen: Boolean = false) {
+        val state by lazy { decode(code) }
+        val myTurn get() = state?.let { it.winner == null && it.last != me } == true
     }
 
-    private val link = Regex(Regex.escape(PAGE) + "#([A-Za-z0-9._-]{8,220})")
-    private val header = Regex("^(?:🔴|🏓|🎯|🔤) [A-Za-z ]{4,20}: (?:your turn|game over)$")
+    /** What a game is called everywhere: its kind and id. */
+    val State.name get() = "${kind.id}$id"
+
+    /** Whether [b] is the same game as [a], further along. */
+    fun later(a: State, b: State): Boolean = a.name == b.name && b.turn > a.turn && b.moves.startsWith(a.moves) &&
+        (a.kind != Kind.WORDS || a.code.split('.')[3] == b.code.split('.')[3])
+    enum class Role { PLAY, WAITING, WATCH, WON, LOST, TIE, OLD }
+
+    /** The message for a turn. With [replyTo] ("+13375550101"), someone playing in a browser can text theirs back in one tap. */
+    fun text(code: String, replyTo: String? = null, live: String? = null): String = decode(code).let { s ->
+        if (s == null) PAGE + "#" + code else "${s.kind.emoji} ${s.kind.title}: ${if (s.winner != null) "game over" else "your turn"}\n$PAGE#$code${if (live != null) "~k$live" else ""}${tail(code, replyTo)}"
+    }
+
+    /** "~n", the number in base 36, and two check letters: read by split() in docs/play/core.js. */
+    private fun tail(code: String, number: String?): String {
+        val digits = number?.removePrefix("+")?.takeIf { Regex("[1-9][0-9]{7,14}").matches(it) } ?: return ""
+        val t = "$code~${digits.toLong().toString(36)}"; val n = hash(t); val abc = "abcdefghijklmnopqrstuvwxyz0123456789"
+        return "~n" + t.removePrefix("$code~") + abc[n / 36] + abc[n % 36]
+    }
+
+    /** [number] the way it can be texted from anywhere: "+13375550101". Null when the country isn't clear, because a wrong guess would text a stranger. */
+    fun full(number: String, country: String): String? {
+        val n = Phone.norm(number)
+        return if (n.startsWith("+")) n.takeIf { Regex("\\+[1-9][0-9]{7,14}").matches(it) }
+        else if (Regex("[2-9][0-9]{9}").matches(n) && (country.lowercase() in setOf("us", "ca", "pr") || number.trim().startsWith("+1"))) "+1$n" else null
+    }
+
+    private val link = Regex(Regex.escape(PAGE) + "#([A-Za-z0-9._-]{8,220})(?:~[a-z0-9]{1,16}){0,3}")
+    private val liveKey = Regex(Regex.escape(PAGE) + "#[A-Za-z0-9._-]{8,220}~k([a-z0-9]{12})(?![a-z0-9])")
+    /** The key of the live game a message's link belongs to. */
+    fun keyIn(body: String): String? = if (PAGE !in body) null else liveKey.find(Quote.split(body).second)?.groupValues?.get(1)
+    private val header = Regex("^(?:${Kind.entries.joinToString("|") { Regex.escape("${it.emoji} ${it.title}") }}): (?:your turn|game over)$")
 
     fun find(body: String): State? = if (PAGE !in body) null else link.find(Quote.split(body).second)?.let { decode(it.groupValues[1]) }
 
@@ -52,7 +103,8 @@ object Games {
     }
 
     /** The check letter at the end of a code, so one that got cut off or changed on the way is noticed. */
-    fun sign(t: String): String { var n = 7; for (c in t) n = (n * 31 + c.code) % 1296; return "$t.${"abcdefghijklmnopqrstuvwxyz0123456789"[n % 36]}" }
+    fun sign(t: String): String = "$t.${"abcdefghijklmnopqrstuvwxyz0123456789"[hash(t) % 36]}"
+    private fun hash(t: String): Int { var n = 7; for (c in t) n = (n * 31 + c.code) % 1296; return n }
 
     private val num = Regex("0|[1-9][0-9]{0,8}")
     private fun int(s: String, max: Int): Int = if (num.matches(s)) s.toInt().let { if (it <= max) it else -1 } else -1
@@ -64,7 +116,7 @@ object Games {
         val p = code.substring(0, cut).split('.')
         val kind = Kind.entries.firstOrNull { p[0] == "${it.id}1" } ?: return null
         if (p.size < 4 || !Regex("[a-z0-9]{5}").matches(p[1])) return null
-        val turn = int(p[2], 200); if (turn < 1) return null
+        val turn = int(p[2], if (kind.drawn) 200 else 999); if (turn < 1) return null
         val last = (turn - 1) % 2
         fun state(winner: Int?) = State(code, kind, p[1], turn, winner)
         return when (kind) {
@@ -90,6 +142,10 @@ object Games {
                 if (turn > 2 || p.size != 4 + turn || int(p[3], 999_999_999) < 0) return null
                 val scores = p.drop(4).map { r -> Regex("([0-9]{1,6})-[0-9]{1,3}-([a-z]{3,16})?").matchEntire(r)?.groupValues?.get(1)?.toInt() ?: return null }
                 state(if (turn < 2) null else if (scores[0] == scores[1]) -1 else if (scores[0] > scores[1]) 0 else 1).copy(scores = scores)
+            }
+            else -> {
+                if (p.size != 6 || !Regex("[A-Za-z0-9_-]{0,90}").matches(p[4]) || !Regex("[A-Za-z0-9_-]{1,200}").matches(p[5])) return null
+                state(when (p[3]) { "-" -> null; "a" -> 0; "b" -> 1; "t" -> -1; else -> return null })
             }
         }
     }
@@ -129,8 +185,16 @@ object Games {
         }
     }
 
+    fun role(s: State, me: Int): Role = when {
+        s.winner == -1 && me >= 0 -> Role.TIE
+        s.winner != null -> if (me < 0) Role.WATCH else if (s.winner == me) Role.WON else Role.LOST
+        me < 0 -> Role.WATCH
+        s.last == me -> Role.WAITING
+        else -> Role.PLAY
+    }
+
     /** Every game message in a chat (oldest first) and what it means for you, by message key. */
-    fun views(msgs: List<Msg>, isGroup: Boolean): Map<String, View> {
+    fun views(msgs: List<Msg>, isGroup: Boolean, live: Collection<Live> = emptyList()): Map<String, View> {
         class Turn(val m: Msg, val s: State)
         val turns = msgs.mapNotNull { m -> find(m.body)?.let { Turn(m, it) } }
         if (turns.isEmpty()) return emptyMap()
@@ -140,14 +204,9 @@ object Games {
             val now = game.maxOf { it.s.turn }.let { n -> game.first { it.s.turn == n } }
             // Which player you are: from a turn you made. If there's none, you're whoever they sent it to
             val me = game.firstOrNull { it.m.outgoing }?.s?.last ?: if (!isGroup || now.s.turn == 1) 1 - now.s.last else -1
-            val role = when {
-                now.s.winner == -1 && me >= 0 -> Role.TIE
-                now.s.winner != null -> if (me < 0) Role.WATCH else if (now.s.winner == me) Role.WON else Role.LOST
-                me < 0 -> Role.WATCH
-                now.s.last == me -> Role.WAITING
-                else -> Role.PLAY
-            }
-            game.forEach { t -> out[t.m.key] = View(t.s, if (t === now) role else Role.OLD, now.s, now.m.key) }
+            // Turns played live never became a text, so the last text shows where the game really is
+            val best = live.firstOrNull { it.me == me && it.state?.let { s -> later(now.s, s) } == true }?.state ?: now.s
+            game.forEach { t -> out[t.m.key] = if (t === now) View(best, role(best, me), best, now.m.key, me) else View(t.s, Role.OLD, best, now.m.key, me) }
         }
         return out
     }

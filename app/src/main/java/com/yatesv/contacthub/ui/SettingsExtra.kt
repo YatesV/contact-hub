@@ -412,6 +412,7 @@ fun PrivacyDataPage() {
             "• OpenStreetMap: map tiles for the location card (it sees which area is being shown).\n" +
             "• GitHub: checking for and downloading updates.\n" +
             "• Google Drive: your backup file, only if you connect it.\n" +
+            "• Public relays (nos.lol, relay.primal.net, offchain.pub): game turns when Play live is on (+ → Games in a chat). The moves are locked, so the relays can't read them.\n" +
             "• Social search: what you search goes to Google or the social site.",
             style = MaterialTheme.typography.bodyMedium)
     }

@@ -60,7 +60,7 @@ object CallBriefs {
         if (birthday) add("🎂 It's their birthday")
         val last = msgs.lastOrNull(); val call = calls.firstOrNull()
         if (private) {
-            Games.views(msgs, false).values.lastOrNull { it.role == Games.Role.PLAY }?.let { add("${it.state.kind.emoji} It's your turn in ${it.state.kind.title.lowercase()}") }
+            Games.views(msgs, false, com.yatesv.contacthub.engine.LiveGames.games.value.values).values.lastOrNull { it.role == Games.Role.PLAY }?.let { add("${it.state.kind.emoji} It's your turn in ${it.state.kind.title.lowercase()}") }
             if (last != null) add(if (last.outgoing) "💬 You texted ${Geo.ago(last.date, now)}" else "💬 Texted you ${Geo.ago(last.date, now)}")
         }
         if (call != null) add(when {

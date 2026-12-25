@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' wss://nos.lol wss://relay.primal.net wss://offchain.pub; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#0b0d17">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
@@ -19,7 +19,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 #top button{width:44px;height:44px;border-radius:22px;border:0;background:#ffffff1a;color:#fff;font-size:20px;flex:none}
 .who{flex:1;min-width:0;display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:16px;background:#ffffff12;transition:background .25s,box-shadow .25s}
 .who.on{background:#ffffff26;box-shadow:0 0 0 1.5px var(--c),0 0 22px -6px var(--c)}
-.who i{width:12px;height:12px;border-radius:6px;background:var(--c);flex:none}
+.who i{width:12px;height:12px;border-radius:6px;background:var(--c);flex:none;box-shadow:0 0 0 1px #ffffff40}
 .who span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;opacity:.9}
 .who b{font-size:19px;font-variant-numeric:tabular-nums}
 #low{position:fixed;left:0;right:0;bottom:0;padding:12px 20px calc(18px + var(--bottom));z-index:2;text-align:center;pointer-events:none}
@@ -32,10 +32,11 @@ button:active{transform:scale(.96)}
 #big{position:fixed;left:0;right:0;top:calc(78px + var(--top));padding:0 16px;text-align:center;z-index:2;pointer-events:none;font-weight:800;font-size:40px;line-height:1.1;letter-spacing:-.5px;text-shadow:0 6px 30px #000a;opacity:0;transform:scale(.7);transition:opacity .25s,transform .45s cubic-bezier(.2,1.6,.4,1)}
 #big.on{opacity:1;transform:none}
 #big small{display:block;font-size:17px;font-weight:500;letter-spacing:0;opacity:.85;margin-top:6px}
-#menu{position:fixed;inset:0;display:none;z-index:3;padding:calc(48px + var(--top)) 22px 30px;flex-direction:column;gap:12px;justify-content:center;background:radial-gradient(120% 70% at 50% 0,#28306a,#0b0d17 70%)}
-#menu h1{font-size:30px;margin:0 0 10px;text-align:center}
-#menu button{display:flex;align-items:center;gap:16px;text-align:left;font-size:19px;padding:18px 20px}
-#menu em{font-style:normal;font-size:28px}
+#menu{position:fixed;inset:0;display:none;z-index:3;padding:calc(28px + var(--top)) 16px calc(28px + var(--bottom));flex-direction:column;overflow-y:auto;touch-action:pan-y;background:radial-gradient(120% 70% at 50% 0,#28306a,#0b0d17 70%)}
+#menu h1{font-size:28px;margin:0 0 18px;text-align:center}
+#menu div{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:10px;width:100%;max-width:560px;margin:0 auto}
+#menu button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;font-size:14px;line-height:1.2;padding:14px 6px;min-height:98px;touch-action:pan-y}
+#menu em{font-style:normal;font-size:32px;line-height:1.1}
 @media (prefers-reduced-motion:reduce){#big{transition:none}}
 </style>
 </head>
@@ -45,8 +46,12 @@ button:active{transform:scale(.96)}
 <div id="big" role="status"></div>
 <div id="low"><div id="hint" role="status"></div><div class="row" id="btns"></div></div>
 <div id="menu"></div>
+<script src="more.js"></script>
 <script src="core.js"></script>
 <script src="games.js"></script>
+<script src="boards.js"></script>
+<script src="action.js"></script>
+<script src="live.js"></script>
 <script src="ui.js"></script>
 </body>
 </html>

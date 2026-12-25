@@ -61,7 +61,7 @@ class GamesTest {
 
     @Test fun agreesWithTheWebPage() {
         val lines = javaClass.getResource("/games.txt")!!.readText().trim().lines()
-        assertTrue(lines.size > 100); assertEquals("every game", setOf('f', 'p', 'd', 'w'), lines.filter { !it.endsWith("bad") }.map { it[0] }.toSet())
+        assertTrue(lines.size > 100); assertEquals("every game", Games.Kind.entries.map { it.id }.toSet(), lines.filter { !it.endsWith("bad") }.map { it[0] }.toSet())
         lines.forEach { l ->
             val (c, want) = l.split(' '); val s = Games.decode(c)
             if (want == "bad") assertNull(l, s) else { assertNotNull(l, s); assertEquals(l, if (want == "open") null else want.toInt(), s!!.winner) }
@@ -75,6 +75,21 @@ class GamesTest {
         assertEquals("haha beat this\nok?", Games.extra("haha beat this\n$t\nok?"))
         assertNull(Games.find(t.dropLast(1))); assertNull(Games.find(t.replace("1200", "9900"))); assertNull(Games.find("https://evil.example/play/#$c"))
         assertEquals("🔤 Word hunt: your turn", Games.label(t)); assertEquals("🔤 Word hunt", Games.label(t, mine = true)); assertEquals("hi", Games.label("hi"))
+    }
+
+    /** The same link is read in docs/play/test.mjs. */
+    @Test fun friendsWithoutOrbitCanTextTheirTurnBack() {
+        val c = code("f1.abcde.1.3"); val t = Games.text(c, "+13375550101")
+        assertEquals("🔴 Four in a row: your turn\nhttps://yatesv.github.io/contact-hub/play/#$c~n657ggid5l", t)
+        // With a live key too, in any order of being cut off
+        val both = Games.text(c, "+13375550101", "abc123def456")
+        assertTrue(both, both.endsWith("#$c~kabc123def456~n657ggid5l")); assertEquals(c, Games.find(both)!!.code); assertEquals("", Games.extra(both)); assertEquals("abc123def456", Games.keyIn(both))
+        assertNull(Games.keyIn(t)); assertNull(Games.keyIn(Games.text(c, null, "abc123def456").dropLast(1))); assertNull(Games.keyIn("https://evil.example/#$c~kabc123def456"))
+        assertEquals(c, Games.find(t)!!.code); assertEquals("", Games.extra(t)); assertEquals("🔴 Four in a row: your turn", Games.label(t))
+        listOf(null, "", "911", "hello", "+0123456789").forEach { assertEquals(Games.text(c), Games.text(c, it)) }
+        assertEquals("+13375550101", Games.full("(337) 555-0101", "us")); assertEquals("+13375550101", Games.full("+1 337-555-0101", "gb")); assertEquals("+447911123456", Games.full("+44 7911 123456", "us"))
+        // Not sure which country = no number, instead of a stranger's
+        listOf("0612345678" to "fr", "3375550101" to "gb", "555-0101" to "us", "" to "us", "AMAZON" to "us").forEach { (n, k) -> assertNull(n, Games.full(n, k)) }
     }
 
     @Test fun whoseTurnItIs() {
@@ -132,6 +147,27 @@ class PlayTogetherTest {
         assertEquals("tapping an old turn opens the newest", GameHost.Open(jake, Games.sign("f1.abcde.2.33"), "Jake", false), GameHost.open)
     }
 
+    @Test fun theNewerGamesInAChat() {
+        val lines = javaClass.getResource("/games.txt")!!.readText().trim().lines().map { it.split(' ') }
+        fun pick(g: Char, end: String) = lines.first { it[0][0] == g && it[1] == end }[0]
+        val chess = pick('c', "open"); val golf = lines.first { it[0][0] == 'g' && it[1] in "01" }
+        phone(text(Games.text(golf[0]), 60, 2), text(Games.text(chess), 5, if (Games.decode(chess)!!.last == 0) 1 else 2))
+        rule.setContent { HubTheme { ChatScreen(jake) } }
+        waitFor("Your turn"); assertTrue(shown("Chess")); assertTrue(shown("Mini golf")); assertFalse("no bare link", shown("yatesv.github.io"))
+        // Every kind has its own name and symbol, and a label that's read back
+        Games.Kind.entries.forEach { k -> val t = Games.text(pick(k.id, "open")); assertEquals("${k.emoji} ${k.title}: your turn", Games.label(t)); assertEquals("", Games.extra(t)) }
+    }
+
+    @Test fun yourNumberIsYoursToChange() {
+        GameLog.setReplyTo(Hub.app, "+13375550199"); assertEquals("+13375550199", GameLog.replyTo(Hub.app))
+        phone(text("hey", 5, 1))
+        val group = mutableStateOf(false)
+        rule.setContent { HubTheme { com.yatesv.contacthub.ui.GamePicker(if (group.value) "$jake,3375550102" else jake, "Jake") { } } }; settle()
+        waitFor("texted back to (337) 555-0199")
+        GameLog.setReplyTo(Hub.app, ""); assertEquals("left out for good, not found again", "", GameLog.replyTo(Hub.app))
+        group.value = true; settle(); assertFalse("no single number for a group", shown("texted back to"))
+    }
+
     @Test fun waitingAndTurnsThatAreYours() {
         phone(text(game("d1.abcde.1.281.301.301.gAYn"), 5, 2))
         rule.setContent { HubTheme { ChatScreen(jake) } }
@@ -151,7 +187,7 @@ class PlayTogetherTest {
     }
 
     @Test fun theGamesPageIsInsideTheApp() {
-        listOf("index.html", "core.js", "games.js", "ui.js", "words.txt", "words-license.txt").forEach { f ->
+        listOf("index.html", "more.js", "core.js", "games.js", "boards.js", "action.js", "live.js", "ui.js", "words.txt", "words-license.txt").forEach { f ->
             assertEquals(f, java.io.File("../docs/play/$f").readText(), Hub.app.assets.open("play/$f").bufferedReader().readText())
         }
     }

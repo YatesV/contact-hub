@@ -172,6 +172,7 @@ class WebLinkService : Service() {
                 if (hidden) return respond(sock, 403, "application/json", """{"error":"Hidden chat"}""")
                 SendQueue.add(this, key, text, drive = false)
                 respond(sock, 200, "application/json", """{"ok":true}""")
+                runBlocking { OutsideReplies.repliedFromLaptop(this@WebLinkService, key, j?.optLong("seen") ?: 0) }
             }
             else -> respond(sock, 404, "text/plain", "Not found")
         }
@@ -238,7 +239,7 @@ button{background:linear-gradient(90deg,#a78bfa,#22d3ee);border:0;color:#000;fon
 <div id="app"><div id="list"></div><div id="chat"><div id="msgs"><p style="color:#666;margin:auto">Pick a chat</p></div>
 <div id="bar"><textarea id="t" placeholder="Text message"></textarea><button onclick="send()">Send</button></div></div></div>
 <script>
-let tok=sessionStorage.getItem('t'),cur=null,last='';
+let tok=sessionStorage.getItem('t'),cur=null,last='',seen=0;
 const h=()=>({'Authorization':'Bearer '+tok,'Content-Type':'application/json'});
 const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 async function login(){const r=await fetch('/api/login',{method:'POST',body:JSON.stringify({pin:document.getElementById('pin').value})});const j=await r.json();
@@ -246,10 +247,10 @@ async function login(){const r=await fetch('/api/login',{method:'POST',body:JSON
 document.getElementById('pin').addEventListener('keydown',e=>{if(e.key==='Enter')login()});
 async function api(p){const r=await fetch(p,{headers:h()});if(r.status==401){sessionStorage.removeItem('t');location.reload()}return r.json()}
 async function convs(){const l=await api('/api/convs');document.getElementById('list').innerHTML=l.map(c=>'<div data-k="'+esc(c.key)+'" class="'+(c.key===cur?'on':'')+'"><b>'+esc(c.name)+'</b><small>'+esc(c.snippet)+'</small></div>').join('');
- document.querySelectorAll('#list div').forEach(d=>d.onclick=()=>{cur=d.dataset.k;last='';msgs();convs()})}
-async function msgs(){if(!cur)return;const l=await api('/api/msgs?key='+encodeURIComponent(cur));const s=JSON.stringify(l);if(s===last)return;last=s;
+ document.querySelectorAll('#list div').forEach(d=>d.onclick=()=>{cur=d.dataset.k;last='';seen=0;msgs();convs()})}
+async function msgs(){const k=cur;if(!k)return;const l=await api('/api/msgs?key='+encodeURIComponent(k));if(k!==cur)return;const s=JSON.stringify(l);if(s===last)return;last=s;seen=l.reduce((a,m)=>Math.max(a,m.date),0);
  const box=document.getElementById('msgs');box.innerHTML=l.map(m=>'<div class="m '+(m.me?'me':'')+'">'+esc(m.text)+'<small>'+(m.me?'':esc(m.from)+' · ')+new Date(m.date).toLocaleString()+'</small></div>').join('');box.scrollTop=box.scrollHeight}
-async function send(){const t=document.getElementById('t');if(!cur||!t.value.trim())return;await fetch('/api/send',{method:'POST',headers:h(),body:JSON.stringify({key:cur,text:t.value})});t.value='';setTimeout(msgs,1500)}
+async function send(){const t=document.getElementById('t');if(!cur||!t.value.trim())return;await fetch('/api/send',{method:'POST',headers:h(),body:JSON.stringify({key:cur,text:t.value,seen:seen})});t.value='';setTimeout(msgs,1500)}
 document.getElementById('t').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}});
 function show(){document.getElementById('login').style.display='none';document.getElementById('app').style.display='flex';convs();setInterval(msgs,3000);setInterval(convs,15000)}
 if(tok)show();

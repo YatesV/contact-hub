@@ -186,6 +186,25 @@ class ScreensPassTest {
         assertTrue("sent by Orbit through Google Messages", load().unread)
     }
 
+    @Test fun replyingFromTheLaptopMarksItRead() {
+        FakePhone.install(listOf(FakePhone.Person("Jake", jake)), listOf(FakePhone.Text(1, jake, "you up?", now + min, 1)))
+        assertTrue(load().unread)
+        runBlocking { com.yatesv.contacthub.engine.OutsideReplies.repliedFromLaptop(Hub.app, jake, 0) }
+        assertTrue("the page hadn't loaded the chat", load().unread)
+        runBlocking { com.yatesv.contacthub.engine.OutsideReplies.repliedFromLaptop(Hub.app, jake, now + min) }
+        assertFalse(load().unread)
+    }
+
+    /** A text can land after the page last refreshed: you haven't seen that one. */
+    @Test fun textsTheLaptopHadNotShownStayUnread() {
+        FakePhone.install(listOf(FakePhone.Person("Jake", jake)), listOf(
+            FakePhone.Text(1, jake, "you up?", now + min, 1), FakePhone.Text(1, jake, "nvm", now + 2 * min, 1)))
+        assertEquals(2, load().unreadCount)
+        runBlocking { com.yatesv.contacthub.engine.OutsideReplies.repliedFromLaptop(Hub.app, jake, now + min) }
+        assertTrue(load().unread)
+        assertEquals("only the one it hadn't shown", 1, load().unreadCount)
+    }
+
     @Test fun holdingAChatOpensTheMenu() {
         phone(); app(Screen.Tabs); waitFor("bring the speaker")
         rule.onNodeWithText("bring the speaker").performTouchInput { longClick() }; settle()

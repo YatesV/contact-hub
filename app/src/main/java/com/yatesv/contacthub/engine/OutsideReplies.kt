@@ -3,6 +3,7 @@ package com.yatesv.contacthub.engine
 import android.content.Context
 import com.yatesv.contacthub.Hub
 import com.yatesv.contacthub.data.ConvMeta
+import com.yatesv.contacthub.data.Phone
 import kotlin.math.abs
 
 /**
@@ -38,5 +39,21 @@ object OutsideReplies {
         if (at <= m.lastRead) return false
         dao.putMeta(m.copy(lastRead = at))
         return true
+    }
+
+    /** You replied from the laptop page, which was showing everything up to [seen]. A text that landed after that stays unread. */
+    suspend fun repliedFromLaptop(ctx: Context, key: String, seen: Long) {
+        if (seen <= 0) return
+        val texts = Hub.sms.messages(Hub.sms.threadIdFor(key), 80, Phone.isGroupKey(key)).filter { !it.outgoing }.map { it.date }
+        val rcs = Hub.db.dao().local(key).filter { !it.outgoing }.map { it.date }
+        val newest = (texts + rcs).maxOrNull() ?: 0
+        if (newest > seen) {
+            if (markReadUpTo(key, seen)) Hub.changed()
+        } else {
+            ActionReceiver.markRead(key)
+            // Texts can be stamped a little ahead of this phone's clock: cover those too
+            if (markReadUpTo(key, newest)) Hub.changed()
+            Notifier.cancel(ctx, key)
+        }
     }
 }

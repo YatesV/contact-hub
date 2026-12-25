@@ -101,6 +101,7 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        hideInRecents(Hub.settings.value.hideInRecents)
         // Fold the app away when it closes (back/swipe), matching the in-app Fold transition. API 34+ only.
         if (Build.VERSION.SDK_INT >= 34 && Hub.settings.value.transition == "fold" && Motion.enabled())
             runCatching { overrideActivityTransition(android.app.Activity.OVERRIDE_TRANSITION_CLOSE, 0, R.anim.fold_close_exit) }
@@ -113,6 +114,7 @@ class MainActivity : FragmentActivity() {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     val s by Hub.settings.flow.collectAsState()
                     androidx.compose.runtime.LaunchedEffect(s.highRefresh) { useFastestScreen(s.highRefresh) }
+                    androidx.compose.runtime.LaunchedEffect(s.hideInRecents) { hideInRecents(s.hideInRecents) }
                     when {
                         !s.onboarded || s.setupVersion < SETUP_VERSION -> SetupWizard(first = !s.onboarded)
                         Nav.locked -> LockScreen(this) {
@@ -164,6 +166,12 @@ class MainActivity : FragmentActivity() {
             intent.removeExtra("open")
             Nav.stack.retainAll { it == Screen.Tabs }
             Nav.go(Screen.SettingsPage("laptop"))
+            return
+        }
+        if (intent.getStringExtra("open") == "backup") {
+            intent.removeExtra("open")
+            Nav.stack.retainAll { it == Screen.Tabs }
+            Nav.go(Screen.SettingsPage("backup"))
             return
         }
         if (intent.getStringExtra("open") == "mock") {
@@ -219,6 +227,11 @@ class MainActivity : FragmentActivity() {
         Nav.stack.retainAll { it == Screen.Tabs }
         Nav.go(Screen.Chat(key))
     }
+}
+
+/** Shows a blank card in the recent apps screen instead of your chats. Screenshots you take yourself still work. */
+fun android.app.Activity.hideInRecents(on: Boolean) = com.yatesv.contacthub.data.safely("Recents") {
+    if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!on)
 }
 
 /** Asks for the screen's fastest refresh rate at the resolution it's using (120 Hz on an S24), or leaves it to the phone. */

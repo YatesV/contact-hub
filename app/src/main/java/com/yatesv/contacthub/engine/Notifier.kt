@@ -180,9 +180,12 @@ object Notifier {
     fun cancel(ctx: Context, key: String) { recent.remove(key); NotificationManagerCompat.from(ctx).cancel(key.hashCode()) }
     fun cancelStatus(ctx: Context, id: Int) = NotificationManagerCompat.from(ctx).cancel(id)
 
-    fun status(ctx: Context, id: Int, title: String, text: String) {
+    /** [open] = settings page to open when it's tapped */
+    fun status(ctx: Context, id: Int, title: String, text: String, open: String = "") {
         val b = NotificationCompat.Builder(ctx, CH_STATUS).setSmallIcon(R.drawable.ic_tile)
-            .setContentTitle(title).setContentText(text).setAutoCancel(true)
+            .setContentTitle(title).setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text)).setAutoCancel(true)
+        if (open.isNotBlank()) b.setContentIntent(PendingIntent.getActivity(ctx, id, Intent(ctx, MainActivity::class.java).putExtra("open", open).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
         runCatching { NotificationManagerCompat.from(ctx).notify(id, b.build()) }
     }
 }

@@ -80,7 +80,7 @@ class BootReceiver : BroadcastReceiver() {
                 DailyWorker.schedule(ctx)
             }
             // An update clears Android's location alerts for Orbit: register them again
-            Intent.ACTION_MY_PACKAGE_REPLACED -> { Arrivals.syncAll(ctx); DailyWorker.schedule(ctx) }
+            Intent.ACTION_MY_PACKAGE_REPLACED -> { Arrivals.syncAll(ctx); DailyWorker.schedule(ctx); ScheduleWorker.enqueue(ctx, 0) }
         }
     }
     }

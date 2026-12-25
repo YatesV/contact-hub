@@ -396,7 +396,7 @@ private fun AccountsStep(openLife360: () -> Unit, openFriends: (com.yatesv.conta
     var found by remember { mutableStateOf<List<SocialImport.Found>?>(null) }
     var imported by remember { mutableIntStateOf(-1) }
     var locTick by remember { mutableIntStateOf(0) }
-    val drive = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+    val drive = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) connectDrive(ctx, uri)
     }
     LaunchedEffect(Unit) { found = runCatching { SocialImport.scan(ctx) }.getOrDefault(emptyList()) }
@@ -420,8 +420,8 @@ private fun AccountsStep(openLife360: () -> Unit, openFriends: (com.yatesv.conta
         FriendStore.syncedAt(ctx, com.yatesv.contacthub.data.Social.INSTAGRAM) > 0) { openFriends(com.yatesv.contacthub.data.Social.INSTAGRAM) }
     AccountRow("🎵", "TikTok friends", if (FriendStore.syncedAt(ctx, com.yatesv.contacthub.data.Social.TIKTOK) > 0) "Synced" else "Same for TikTok",
         FriendStore.syncedAt(ctx, com.yatesv.contacthub.data.Social.TIKTOK) > 0) { openFriends(com.yatesv.contacthub.data.Social.TIKTOK) }
-    AccountRow("☁️", "Google Drive backup", if (s.driveUri.isNotBlank()) "Connected" else "Pick a spot in Drive once; it backs up there daily", s.driveUri.isNotBlank()) {
-        drive.launch("contacthub-backup.json")
+    AccountRow("☁️", "Google Drive backup", if (s.driveUri.isNotBlank()) (if (com.yatesv.contacthub.engine.BackupLock.isSet(ctx)) "Connected" else "Connected. Set a password in Settings → Backup to start") else "Pick a spot in Drive once; it backs up there daily", s.driveUri.isNotBlank()) {
+        drive.launch("orbit-backup.orbitbackup")
     }
 }
 

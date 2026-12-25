@@ -56,6 +56,8 @@ data class Settings(
     val pinHash: String = "",
     val lockAfterSec: Int = 30,
     val hidePreviews: Boolean = false,
+    /** Blank card instead of your chats in the recent apps screen */
+    val hideInRecents: Boolean = true,
 
     // Life360
     val l360Token: String = "",
@@ -137,7 +139,7 @@ data class Settings(
         put("curveOverrides", curveOverrides); put("savedCurves", savedCurves); put("curveSnap", curveSnap); put("convertReactions", convertReactions); put("linkPreviews", linkPreviews)
         put("olderThan6Months", olderThan6Months); put("autoReplyOn", autoReplyOn); put("autoReplyText", autoReplyText); put("myName", myName)
         put("appLock", appLock); put("useBiometric", useBiometric); put("pinHash", pinHash); put("lockAfterSec", lockAfterSec)
-        put("hidePreviews", hidePreviews); put("l360Token", l360Token); put("l360RefreshMin", l360RefreshMin)
+        put("hidePreviews", hidePreviews); put("hideInRecents", hideInRecents); put("l360Token", l360Token); put("l360RefreshMin", l360RefreshMin)
         put("l360Enabled", l360Enabled); put("mapboxToken", mapboxToken); put("smartReplies", smartReplies); put("aiProvider", aiProvider); put("aiKey", aiKey); put("aiModel", aiModel)
         put("translateTo", translateTo); put("birthdayReminders", birthdayReminders); put("panicShake", panicShake); put("mockMapStyle", mockMapStyle); put("backupDaily", backupDaily); put("lastBackup", lastBackup); put("onboarded", onboarded)
         put("motion", motion); put("motionLast", motionLast); put("motionSpeed", motionSpeed.toDouble()); put("motionParts", motionParts); put("motionSetups", motionSetups)
@@ -173,7 +175,7 @@ data class Settings(
                 autoReplyOn = j.optBoolean("autoReplyOn", false), autoReplyText = j.optString("autoReplyText", d.autoReplyText), myName = j.optString("myName", ""),
                 appLock = j.optBoolean("appLock", false), useBiometric = j.optBoolean("useBiometric", true),
                 pinHash = j.optString("pinHash", ""), lockAfterSec = j.optInt("lockAfterSec", 30),
-                hidePreviews = j.optBoolean("hidePreviews", false), l360Token = j.optString("l360Token", ""),
+                hidePreviews = j.optBoolean("hidePreviews", false), hideInRecents = j.optBoolean("hideInRecents", true), l360Token = j.optString("l360Token", ""),
                 l360RefreshMin = j.optInt("l360RefreshMin", 0), l360Enabled = j.optBoolean("l360Enabled", true),
                 mapboxToken = j.optString("mapboxToken", ""), smartReplies = j.optBoolean("smartReplies", true),
                 aiProvider = j.optString("aiProvider", "off"), aiKey = j.optString("aiKey", ""), aiModel = j.optString("aiModel", ""),

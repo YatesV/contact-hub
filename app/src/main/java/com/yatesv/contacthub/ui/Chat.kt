@@ -131,6 +131,7 @@ import com.yatesv.contacthub.engine.Notifier
 import com.yatesv.contacthub.engine.ScheduleWorker
 import com.yatesv.contacthub.engine.Sender
 import com.yatesv.contacthub.phone.CallManager
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
@@ -220,9 +221,17 @@ fun ChatScreen(key: String, onBack: () -> Unit = { Nav.back() }) {
     var extras by remember { mutableStateOf(emptyMap<String, ContactExtra>()) }
     // The chat box's text lives in a TextFieldState so keyboard GIFs/stickers can be received;
     // `text` reads and writes it like a normal string everywhere else.
-    val field = remember { androidx.compose.foundation.text.input.TextFieldState(Nav.drafts.remove(key).orEmpty()) }
+    val field = remember { androidx.compose.foundation.text.input.TextFieldState(Nav.drafts.remove(key) ?: com.yatesv.contacthub.data.Drafts.get(ctx, key)) }
     val fieldText = remember(field) { FieldText(field) }
     var text: String by fieldText
+    // Unsent text is saved a moment after you stop typing, and right away when you leave
+    LaunchedEffect(key, field) {
+        androidx.compose.runtime.snapshotFlow { field.text.toString() }.collectLatest { kotlinx.coroutines.delay(400); com.yatesv.contacthub.data.Drafts.set(ctx, key, it) }
+    }
+    DisposableEffect(key, field) {
+        val opened = com.yatesv.contacthub.data.Drafts.get(ctx, key)
+        onDispose { com.yatesv.contacthub.data.Drafts.set(ctx, key, field.text.toString()); if (com.yatesv.contacthub.data.Drafts.get(ctx, key) != opened) Hub.changed() }
+    }
     var menu by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Msg?>(null) }
     /** Replying to this message (quote goes on top of what you send) */
@@ -384,6 +393,7 @@ fun ChatScreen(key: String, onBack: () -> Unit = { Nav.back() }) {
         Effects.trigger(body)
         // Queued: sends in the background, in order. You can keep typing and sending.
         com.yatesv.contacthub.engine.SendQueue.add(ctx, key, body, replyTo = replyBody)
+        com.yatesv.contacthub.data.Drafts.set(ctx, key, "")
         if (typing) runCatching { focus.requestFocus() }
     }
     // Keyboard back after Google Messages was used to send (it can close it); buzz if one failed
@@ -862,6 +872,7 @@ fun ChatScreen(key: String, onBack: () -> Unit = { Nav.back() }) {
         val files = scheduleFiles
         scheduleFiles = emptyList()
         text = ""
+        com.yatesv.contacthub.data.Drafts.set(ctx, key, "")
         scope.launch {
             val id = dao.schedule(Scheduled(convKey = key, addresses = addresses.joinToString(","),
                 body = body.ifBlank { if (files.isNotEmpty()) "📎 ${files.size} attachment${if (files.size > 1) "s" else ""}" else "" }, sendAt = at))

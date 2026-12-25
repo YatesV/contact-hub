@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 class BubbleActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        hideInRecents(com.yatesv.contacthub.Hub.settings.value.hideInRecents)
         val key = intent.getStringExtra("conv").orEmpty()
         if (key.isBlank()) { finish(); return }
         setContent {

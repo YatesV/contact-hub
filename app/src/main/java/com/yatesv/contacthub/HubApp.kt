@@ -98,6 +98,15 @@ class HubApp : Application() {
             runCatching { Configuration.getInstance().userAgentValue = packageName }
             runCatching { com.yatesv.contacthub.engine.DailyWorker.schedule(this@HubApp) }
             runCatching { scheduleWork(this@HubApp) }.onFailure { com.yatesv.contacthub.data.HubLog.w("App", "scheduleWork failed", it) }
+            // The next scheduled text's alarm (Android drops alarms when an app is force-stopped)
+            runCatching { com.yatesv.contacthub.engine.ScheduleAlarm.arm(this@HubApp) }
+            // Backups need a password now: say so once, without waiting for tonight's backup
+            runCatching {
+                val p = getSharedPreferences("backuplock", Context.MODE_PRIVATE)
+                if (Hub.settings.value.let { it.onboarded && it.backupDaily } && !com.yatesv.contacthub.engine.BackupLock.isSet(this@HubApp) && !p.getBoolean("asked", false)) {
+                    p.edit().putBoolean("asked", true).apply(); com.yatesv.contacthub.engine.Backup.askForPassword(this@HubApp)
+                }
+            }
             runCatching { Hub.contacts.all() }
             // Messages that were waiting/held when Orbit was last closed
             runCatching { com.yatesv.contacthub.engine.SendQueue.restore(this@HubApp) }

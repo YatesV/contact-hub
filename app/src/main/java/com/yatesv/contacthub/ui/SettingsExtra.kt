@@ -451,6 +451,7 @@ private fun wipeAll(ctx: Context) {
     runCatching { java.io.File(ctx.cacheDir, "previews").deleteRecursively() }
     runCatching { java.io.File(ctx.filesDir, "last_crash.txt").delete() }
     runCatching { Backup.dir(ctx).deleteRecursively() }
+    runCatching { Backup.deleteDownloads(ctx) }
     HubLog.clear()
     ctx.contentResolver.persistedUriPermissions.forEach { runCatching { ctx.contentResolver.releasePersistableUriPermission(it.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) } }
     android.os.Process.killProcess(android.os.Process.myPid())

@@ -74,6 +74,7 @@ import com.yatesv.contacthub.Hub
 import com.yatesv.contacthub.HubApp
 import com.yatesv.contacthub.data.Settings
 import com.yatesv.contacthub.engine.Backup
+import com.yatesv.contacthub.engine.BackupLock
 import com.yatesv.contacthub.engine.HubSms
 import com.yatesv.contacthub.engine.GOOGLE_MESSAGES
 import com.yatesv.contacthub.engine.MessagesAccessibility
@@ -304,17 +305,27 @@ private fun PrivacyPage() {
     val ctx = LocalContext.current
     val s by Hub.settings.flow.collectAsState()
     var pinDialog by remember { mutableStateOf(false) }
+    var askCurrent by remember { mutableStateOf(false) }
     var blocked by remember { mutableStateOf(emptyList<String>()) }
     LaunchedEffect(Unit) { blocked = Hub.contacts.blockedList() }
     Section("App lock") {
         SwitchRow("App lock", "Ask for your fingerprint or PIN to open Orbit", s.appLock) { v ->
-            if (v && s.pinHash.isBlank() && !(ctx is MainActivity && canUseBiometric(ctx))) pinDialog = true
+            if (v && s.pinHash.isBlank() && !(ctx is MainActivity && canUseBiometric(ctx))) { askCurrent = false; pinDialog = true }
             set { it.copy(appLock = v) }
         }
         SwitchRow("Fingerprint or face", null, s.useBiometric) { v -> set { it.copy(useBiometric = v) } }
-        SettingRow("PIN", if (s.pinHash.isBlank()) "Not set. Used when your fingerprint isn't available" else "Set. Tap to change", onClick = { pinDialog = true })
+        SettingRow("PIN", if (s.pinHash.isBlank()) "Not set. Used when your fingerprint isn't available" else "Set. Tap to change", onClick = {
+            when {
+                s.pinHash.isBlank() -> { askCurrent = false; pinDialog = true }
+                // Your fingerprint is enough to change it (also the way out if you forgot it)
+                ctx is MainActivity && s.useBiometric && canUseBiometric(ctx) ->
+                    biometricPrompt(ctx, "Change your PIN", onUsePin = { askCurrent = true; pinDialog = true }) { askCurrent = false; pinDialog = true }
+                else -> { askCurrent = true; pinDialog = true }
+            }
+        })
         ChoiceRow("Lock after leaving", listOf("0" to "Now", "30" to "30 sec", "60" to "1 min", "300" to "5 min"), s.lockAfterSec.toString()) { v -> set { it.copy(lockAfterSec = v.toInt()) } }
         SwitchRow("Shake to hide", "Shake twice while Orbit is open: it goes to your home screen, and locks if App lock is on", s.panicShake) { v -> set { it.copy(panicShake = v) } }
+        SwitchRow("Hide in recent apps", "Shows a blank card instead of your chats when you switch apps. You can still take screenshots", s.hideInRecents) { v -> set { it.copy(hideInRecents = v) } }
     }
     Section("Hidden and blocked", "Hold a chat → More → Hide to move it to hidden chats.") {
         SettingRow("Hidden chats", "Always needs your fingerprint or PIN", onClick = { (ctx as? MainActivity)?.let { unlockHidden(it) { Nav.go(Screen.Hidden) } } })
@@ -325,20 +336,7 @@ private fun PrivacyPage() {
             }
         }
     }
-    if (pinDialog) {
-        var pin by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { pinDialog = false },
-            title = { Text("Set PIN") },
-            text = {
-                OutlinedTextField(pin, { if (it.all(Char::isDigit) && it.length <= 12) pin = it }, label = { Text("4–12 digits") },
-                    visualTransformation = PasswordVisualTransformation(), singleLine = true,
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword))
-            },
-            confirmButton = { TextButton({ if (pin.length >= 4) { set { it.copy(pinHash = hashPin(pin)) }; pinDialog = false } }) { Text("Save") } },
-            dismissButton = { TextButton({ pinDialog = false }) { Text("Cancel") } },
-        )
-    }
+    if (pinDialog) PinDialog(askCurrent = askCurrent) { pinDialog = false }
 }
 
 @Composable
@@ -410,31 +408,121 @@ private fun BackupPage() {
     val scope = rememberCoroutineScope()
     val s by Hub.settings.flow.collectAsState()
     var msg by remember { mutableStateOf("") }
-    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) scope.launch { runCatching { Backup.exportTo(ctx, uri) }.onSuccess { msg = "Exported" }.onFailure { msg = "Export failed: ${it.message}" } }
+    var busy by remember { mutableStateOf(false) }
+    var locked by remember { mutableStateOf(BackupLock.isSet(ctx)) }
+    var passwordDialog by remember { mutableStateOf(false) }
+    /** What to do once a password is set (the thing you tapped that needed one) */
+    var afterPassword by remember { mutableStateOf<(() -> Unit)?>(null) }
+    /** A locked file waiting for its password */
+    var opening by remember { mutableStateOf<android.net.Uri?>(null) }
+    var openError by remember { mutableStateOf("") }
+    fun saved(b: Backup.Saved) = when {
+        !b.locked -> "Saved inside Orbit. Set a password to keep copies in Downloads and Drive"
+        b.removed > 0 -> "Saved and locked. Deleted ${b.removed} old unlocked ${if (b.removed == 1) "copy" else "copies"}"
+        else -> "Saved and locked"
     }
-    val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) scope.launch { msg = runCatching { Backup.restore(ctx, uri) }.getOrElse { "Restore failed: ${it.message}" } }
+    fun backUp() { if (!busy) { busy = true; msg = "Backing up…"; scope.launch { msg = runCatching { saved(Backup.writeDaily(ctx)) }.getOrElse { "Backup failed: ${it.message}" }; busy = false } } }
+    fun needPassword(then: () -> Unit) { if (locked) then() else { afterPassword = then; passwordDialog = true } }
+    fun restoreFrom(uri: android.net.Uri, password: String?) {
+        if (busy) return
+        busy = true; msg = "Restoring…"
+        scope.launch {
+            try { msg = Backup.restore(ctx, uri, password); opening = null }
+            catch (e: BackupLock.NeedsPassword) { msg = ""; openError = ""; opening = uri }
+            catch (e: BackupLock.WrongPassword) { msg = ""; openError = e.message.orEmpty() }
+            catch (e: Exception) { msg = "Restore failed: ${e.message}"; opening = null }
+            busy = false
+        }
     }
-    val drive = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if (uri != null) scope.launch { runCatching { Backup.exportTo(ctx, uri) }.onSuccess { msg = "Exported and locked with your backup password" }.onFailure { msg = "Export failed: ${it.message}" } }
+    }
+    val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) restoreFrom(uri, null) }
+    val drive = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) { connectDrive(ctx, uri); msg = "Google Drive connected" }
     }
-    Section("Automatic") {
+    Section("Automatic", if (locked) "Changing the password only affects new backups. Older ones still open with the one they were made with." else null) {
+        SettingRow("Backup password", if (locked) "On. Every backup is locked with it. Tap to change" else "Not set. Set one so copies can be saved outside Orbit", onClick = { afterPassword = null; passwordDialog = true })
         SwitchRow("Daily backup", "Overnight while charging. Keeps the last 7 days on this phone", s.backupDaily) { v -> set { it.copy(backupDaily = v) }; HubApp.scheduleWork(Hub.app) }
         SettingRow("Google Drive", if (s.driveUri.isBlank()) "Not connected. Pick Drive in the file picker once and each daily backup is copied there" else "Connected. Tap to pick a different spot",
-            onClick = { drive.launch("contacthub-backup.json") }) {
+            onClick = { needPassword { drive.launch("orbit-backup.orbitbackup") } }) {
             if (s.driveUri.isNotBlank()) TextButton({ Hub.settings.update { it.copy(driveUri = "") } }) { Text("Disconnect") }
         }
     }
     Section("By hand", "Backups include Orbit's settings, chats' RCS text, reactions, stars, scheduled texts and a copy of your SMS texts (put back when Orbit is your default texting app). Photos and videos aren't included. " +
-        "A daily copy is also saved in Downloads/Orbit, which stays even if Orbit is uninstalled.") {
-        SettingRow("Back up now", if (s.lastBackup == 0L) "Never backed up" else "Last one: ${fullTime(s.lastBackup)}", onClick = {
-            scope.launch { msg = runCatching { "Saved ${Backup.writeDaily(ctx).name}" }.getOrElse { "Backup failed: ${it.message}" } }
-        })
-        SettingRow("Export backup file", "Save it anywhere you like", onClick = { export.launch("contacthub-backup.json") })
-        SettingRow("Restore from file", "Brings back your socials, notes, settings, folders, reactions and RCS history", onClick = { restore.launch(arrayOf("application/json", "*/*")) })
+        "A locked daily copy is also saved in Downloads/Orbit, which stays even if Orbit is uninstalled. Files there named \"contacthub-…json\" from before Orbit was last reinstalled aren't locked, and Android won't let Orbit delete them: use My Files.") {
+        SettingRow("Back up now", if (s.lastBackup == 0L) "Never backed up" else "Last one: ${fullTime(s.lastBackup)}", onClick = { needPassword { backUp() } })
+        SettingRow("Export backup file", "Save it anywhere you like", onClick = { needPassword { export.launch("orbit-backup.orbitbackup") } })
+        SettingRow("Restore from file", "Brings back your socials, notes, settings, folders, reactions and RCS history", onClick = { restore.launch(arrayOf("*/*")) })
     }
     if (msg.isNotBlank()) Text(msg, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.primary)
+    if (passwordDialog) BackupPasswordDialog(change = locked, onDismiss = { passwordDialog = false; afterPassword = null }) {
+        passwordDialog = false; locked = true
+        // Lock what's there right away, instead of tonight
+        val next = afterPassword; afterPassword = null
+        backUp(); next?.invoke()
+    }
+    opening?.let { uri -> OpenBackupDialog(openError, busy, onDismiss = { if (!busy) opening = null }) { restoreFrom(uri, it) } }
+}
+
+@Composable
+private fun PasswordField(value: String, label: String, show: Boolean, set: (String) -> Unit) = OutlinedTextField(value, set, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true,
+    visualTransformation = if (show) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
+    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password, autoCorrectEnabled = false))
+
+@Composable
+private fun BackupPasswordDialog(change: Boolean, onDismiss: () -> Unit, onSet: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var one by remember { mutableStateOf("") }
+    var two by remember { mutableStateOf("") }
+    var show by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text(if (change) "New backup password" else "Backup password") },
+        text = {
+            Column {
+                Text("You'll need it to restore on a new phone. Orbit can't recover it: if you forget it, the backup can't be opened.", Modifier.padding(bottom = 8.dp))
+                PasswordField(one, "Password, at least ${BackupLock.MIN_LENGTH} characters", show) { one = it; error = "" }
+                PasswordField(two, "Type it again", show) { two = it; error = "" }
+                TextButton({ show = !show }) { Text(if (show) "Hide" else "Show") }
+                if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+            }
+        },
+        confirmButton = {
+            TextButton({
+                if (one != two) { error = "They don't match"; return@TextButton }
+                busy = true
+                scope.launch {
+                    runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { BackupLock.setPassword(ctx, one) } }
+                        .onSuccess { onSet() }.onFailure { error = "Couldn't save it. Try again" }
+                    busy = false
+                }
+            }, enabled = !busy && one.length >= BackupLock.MIN_LENGTH && two.isNotEmpty()) { Text(if (busy) "Saving…" else "Save") }
+        },
+        dismissButton = { TextButton(onDismiss, enabled = !busy) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun OpenBackupDialog(error: String, busy: Boolean, onDismiss: () -> Unit, onOpen: (String) -> Unit) {
+    var password by remember { mutableStateOf("") }
+    var show by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Backup is locked") },
+        text = {
+            Column {
+                PasswordField(password, "The password it was made with", show) { password = it }
+                TextButton({ show = !show }) { Text(if (show) "Hide" else "Show") }
+                if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+            }
+        },
+        confirmButton = { TextButton({ onOpen(password) }, enabled = !busy && password.isNotEmpty()) { Text(if (busy) "Opening…" else "Restore") } },
+        dismissButton = { TextButton(onDismiss, enabled = !busy) { Text("Cancel") } },
+    )
 }
 
 @Composable

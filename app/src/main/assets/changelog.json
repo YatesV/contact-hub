@@ -3,6 +3,21 @@
   "updates": [
     {
       "build": "next",
+      "date": "2026-12-25T11:45",
+      "title": "Drafts, safer lock & locked backups",
+      "notes": [
+        "Text you haven't sent is saved: leave a chat or close Orbit and it's still there. The inbox shows \"Draft:\" on that chat",
+        "Wrong PINs: after 5 in a row you have to wait, and the wait gets longer each time. Closing Orbit, restarting or changing the clock doesn't skip it",
+        "Changing your PIN asks for your fingerprint or current PIN first, and the PIN is stored in a much stronger way. The first time you type your old PIN, tap ✓",
+        "Backups are locked with a password you pick (Settings → Backup). The old unlocked copies are deleted once a locked one is saved and checked. Older backup files can still be restored",
+        "Until you set a backup password, backups stay inside Orbit and aren't copied to Downloads or Drive",
+        "Orbit shows a blank card in the recent apps screen instead of your chats. Turn it off in Settings → Lock & hidden. Screenshots still work",
+        "Scheduled texts wake the phone at the exact minute instead of whenever Android gets around to it. If your phone is locked and there's no reply button for that chat, they still wait for RCS until you unlock",
+        "Delete all Orbit data also deletes Orbit's backup copies in Downloads"
+      ]
+    },
+    {
+      "build": 63,
       "date": "2026-12-25T03:45",
       "title": "New Animations screen & easier Settings",
       "notes": [

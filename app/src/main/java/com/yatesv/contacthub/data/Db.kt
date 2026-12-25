@@ -134,6 +134,7 @@ interface HubDao {
     @Query("SELECT * FROM Scheduled WHERE status = 'waiting' AND sendAt <= :now") suspend fun dueScheduled(now: Long): List<Scheduled>
     @Query("SELECT * FROM Scheduled") suspend fun allScheduled(): List<Scheduled>
     @Insert suspend fun schedule(s: Scheduled): Long
+    @Query("SELECT MIN(sendAt) FROM Scheduled WHERE status = 'waiting'") suspend fun nextScheduledAt(): Long?
     @Query("UPDATE Scheduled SET status = :status WHERE id = :id") suspend fun setScheduled(id: Long, status: String)
     /** Returns 1 if this worker got the message, 0 if another one already took it. */
     @Query("UPDATE Scheduled SET status = 'sending' WHERE id = :id AND status = 'waiting'") suspend fun claimScheduled(id: Long): Int

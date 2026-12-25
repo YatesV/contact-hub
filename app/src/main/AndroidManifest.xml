@@ -35,6 +35,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- Scheduled texts go out on the minute. Given at install, so there's no extra permission to turn on -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- "Text when I arrive" works with Orbit closed only with "Allow all the time" -->
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <!-- Only asked when you tap "Text" on a voice message: Android's speech recognizer requires it -->
@@ -258,6 +261,7 @@
         </service>
         <receiver android:name=".engine.MockAlarmReceiver" android:exported="false" />
         <receiver android:name=".engine.ArrivalReceiver" android:exported="false" />
+        <receiver android:name=".engine.ScheduleAlarmReceiver" android:exported="false" />
         <service
             android:name=".engine.WebLinkService"
             android:exported="false"

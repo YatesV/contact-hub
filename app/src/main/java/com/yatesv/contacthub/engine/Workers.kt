@@ -25,15 +25,24 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 
 /** Sends scheduled messages when they're due. */
 class ScheduleWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
-    override suspend fun doWork(): Result {
+    override suspend fun doWork(): Result { sendDue(applicationContext); return Result.success() }
+
+    companion object {
+        /** Scheduled texts being sent right now in this process. */
+        val inFlight: MutableSet<Long> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+        /** Hands every text that's due to the send queue. Safe to run twice at once: each text is claimed by one of them. */
+        suspend fun sendDue(ctx: Context) {
         val dao = Hub.db.dao()
         // "Stuck" = marked sending, but no worker is sending it (the app was killed mid-send)
         val stuck = dao.sendingScheduled().filter { it.id !in inFlight && it.sendAt < System.currentTimeMillis() - 10 * 60_000 }
         stuck.forEach { dao.setScheduled(it.id, "failed") }
-        if (stuck.isNotEmpty()) Notifier.status(applicationContext, 7300, "A scheduled message may not have sent", "Check the Scheduled list and the chat.")
+        if (stuck.isNotEmpty()) Notifier.status(ctx, 7300, "A scheduled message may not have sent", "Check the Scheduled list and the chat.")
         for (s in dao.dueScheduled(System.currentTimeMillis())) {
             if (dao.claimScheduled(s.id) == 0) continue
             inFlight += s.id
@@ -41,7 +50,7 @@ class ScheduleWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p
             // Background: never open Google Messages over whatever you're doing. It goes through the
             // send queue, which holds it for RCS (unlock / open Orbit) instead of falling back to SMS.
             val files = Hub.orbit.scheduleFiles(s.id)
-            SendQueue.add(applicationContext, s.convKey, if (files.isNotEmpty() && s.body.startsWith("📎 ")) "" else s.body, drive = false, background = true,
+            SendQueue.add(ctx, s.convKey, if (files.isNotEmpty() && s.body.startsWith("📎 ")) "" else s.body, drive = false, background = true,
                 addresses = s.addresses.split(',').filter { it.isNotBlank() }, uris = files)
             dao.setScheduled(s.id, "sent")
             // Repeating texts: schedule the next one
@@ -50,20 +59,17 @@ class ScheduleWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p
         }
         // Always arm the next one, so nothing waits for a reboot (e.g. after a restore)
         dao.allScheduled().filter { it.status == "waiting" && it.sendAt > System.currentTimeMillis() }.minByOrNull { it.sendAt }
-            ?.let { enqueue(applicationContext, it.sendAt - System.currentTimeMillis()) }
+            ?.let { enqueue(ctx, it.sendAt - System.currentTimeMillis()) }
+        ScheduleAlarm.arm(ctx)
         Hub.changed()
-        return Result.success()
-    }
-
-    companion object {
-        /** Scheduled texts being sent right now in this process. */
-        val inFlight: MutableSet<Long> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+        }
 
         fun enqueue(ctx: Context, delayMs: Long) {
             WorkManager.getInstance(ctx).enqueueUniqueWork(
                 "scheduled-${System.currentTimeMillis() + delayMs}", ExistingWorkPolicy.KEEP,
                 OneTimeWorkRequestBuilder<ScheduleWorker>().setInitialDelay(delayMs.coerceAtLeast(0), TimeUnit.MILLISECONDS).build(),
             )
+            Hub.scope.launch { ScheduleAlarm.arm(ctx) }
         }
     }
 }
@@ -107,7 +113,7 @@ class Life360Worker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p)
     }
 }
 
-/** Daily backup of Orbit's data plus a copy of your SMS texts (not photos). Keeps the last 7, also in Downloads/Orbit. */
+/** Daily backup of Orbit's data plus a copy of your SMS texts (not photos), locked with your backup password. Keeps the last 7, also in Downloads/Orbit. */
 class BackupWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
     override suspend fun doWork(): Result = runCatching {
         Backup.writeDaily(applicationContext); Result.success()
@@ -158,57 +164,104 @@ object Backup {
         }
     }
 
-    suspend fun writeDaily(ctx: Context): File = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { writeDaily0(ctx) }
+    /** [locked] = encrypted with your password; [removed] = old unlocked copies that were deleted. */
+    data class Saved(val file: File, val locked: Boolean, val removed: Int = 0)
 
-    private suspend fun writeDaily0(ctx: Context): File {
-        val name = "contacthub-" + SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) + ".json"
-        val f = File(dir(ctx), name)
+    private const val NOTE_PASSWORD = 7301
+    private val oldName = Regex("contacthub-\\d{4}-\\d{2}-\\d{2}( \\(\\d+\\))?\\.json")
+    private val newName = Regex("orbit-\\d{4}-\\d{2}-\\d{2}\\.orbitbackup")
+    private val oneAtATime = kotlinx.coroutines.sync.Mutex()
+
+    suspend fun writeDaily(ctx: Context): Saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { oneAtATime.withLock { writeDaily0(ctx) } }
+
+    /** Asks for a backup password. Until there is one, nothing readable is put where other apps or computers can open it. */
+    fun askForPassword(ctx: Context) = Notifier.status(ctx, NOTE_PASSWORD, "Set a backup password",
+        "Backups stay inside Orbit until you do, so they'd be lost if Orbit is uninstalled. Tap to set one.", open = "backup")
+
+    private suspend fun writeDaily0(ctx: Context): Saved {
+        val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
         val json = build(ctx).toString()
-        f.writeText(json)
+        val key = BackupLock.current(ctx)
+        if (key == null) {
+            val f = File(dir(ctx), "contacthub-$day.json")
+            f.writeText(json)
+            keepNewest(dir(ctx).listFiles()?.filter { oldName.matches(it.name) }.orEmpty())
+            Hub.settings.update { it.copy(lastBackup = System.currentTimeMillis()) }
+            askForPassword(ctx)
+            return Saved(f, locked = false)
+        }
+        val f = File(dir(ctx), "orbit-$day.orbitbackup")
+        val part = File(dir(ctx), "${f.name}.part")
+        val data = BackupLock.lock(json, key)
+        part.writeBytes(data)
+        // Read it back before trusting it (and before deleting anything older)
+        if (runCatching { BackupLock.open(part.readBytes(), null, key) == json }.getOrDefault(false).not()) { part.delete(); error("the saved file didn't check out") }
+        if (!part.renameTo(f)) { part.delete(); error("couldn't save the file") }
         // Also overwrite the Google Drive copy, if Drive is connected
         Hub.settings.value.driveUri.takeIf { it.isNotBlank() }?.let { u ->
-            runCatching { ctx.contentResolver.openOutputStream(Uri.parse(u), "wt")?.use { it.write(json.toByteArray()) } }
+            runCatching { ctx.contentResolver.openOutputStream(Uri.parse(u), "wt")?.use { it.write(data) } }
                 .onFailure { com.yatesv.contacthub.data.HubLog.w("Backup", "Drive write failed", it) }
         }
-        dir(ctx).listFiles()?.filter { it.name.startsWith("contacthub-") }?.sortedByDescending { it.name }?.drop(7)?.forEach { it.delete() }
+        keepNewest(dir(ctx).listFiles()?.filter { newName.matches(it.name) }.orEmpty())
+        var removed = dir(ctx).listFiles()?.filter { oldName.matches(it.name) }?.count { it.delete() } ?: 0
         // A copy in Downloads/Orbit too: Orbit's own folder is wiped if Orbit is uninstalled, this one isn't
-        runCatching { copyToDownloads(ctx, name, json) }.onFailure { com.yatesv.contacthub.data.HubLog.w("Backup", "Downloads copy failed", it) }
+        runCatching { removed += copyToDownloads(ctx, f.name, data) }.onFailure { com.yatesv.contacthub.data.HubLog.w("Backup", "Downloads copy failed", it) }
         Hub.settings.update { it.copy(lastBackup = System.currentTimeMillis()) }
-        return f
+        Notifier.cancelStatus(ctx, NOTE_PASSWORD)
+        return Saved(f, locked = true, removed = removed)
     }
+
+    private fun keepNewest(files: List<File>) = files.sortedByDescending { it.name }.drop(7).forEach { it.delete() }
 
     private const val DOWNLOADS_DIR = "Download/Orbit/"
 
-    /** Today's backup in Downloads/Orbit (replaced if it already exists), keeping the newest 7. */
-    private fun copyToDownloads(ctx: Context, name: String, json: String) {
-        val cr = ctx.contentResolver
+    /** Orbit's own files in Downloads/Orbit. (Files from before Orbit was reinstalled belong to the old install; Android hides those from it.) */
+    private fun inDownloads(ctx: Context): List<Pair<Uri, String>> {
         val col = android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI
-        val mine = ArrayList<Pair<Long, String>>()
-        cr.query(col, arrayOf(android.provider.MediaStore.MediaColumns._ID, android.provider.MediaStore.MediaColumns.DISPLAY_NAME),
+        val mine = ArrayList<Pair<Uri, String>>()
+        ctx.contentResolver.query(col, arrayOf(android.provider.MediaStore.MediaColumns._ID, android.provider.MediaStore.MediaColumns.DISPLAY_NAME),
             "${android.provider.MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf(DOWNLOADS_DIR), null)?.use { c ->
-            while (c.moveToNext()) mine += c.getLong(0) to c.getString(1).orEmpty()
+            while (c.moveToNext()) mine += android.content.ContentUris.withAppendedId(col, c.getLong(0)) to c.getString(1).orEmpty()
         }
-        val today = mine.firstOrNull { it.second == name }?.first
-        val uri = today?.let { android.content.ContentUris.withAppendedId(col, it) } ?: cr.insert(col, android.content.ContentValues().apply {
-            put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name)
-            put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/json")
-            put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, DOWNLOADS_DIR)
-        }) ?: return
-        cr.openOutputStream(uri, "wt")?.use { it.write(json.toByteArray()) }
-        mine.filter { it.second.startsWith("contacthub-") && it.second != name }.sortedByDescending { it.second }.drop(6)
-            .forEach { (id, _) -> runCatching { cr.delete(android.content.ContentUris.withAppendedId(col, id), null, null) } }
+        return mine
     }
 
+    /**
+     * Today's backup in Downloads/Orbit (replaced if it already exists), keeping the newest 7. Once the new copy is
+     * confirmed there, the old unlocked ones are deleted. Returns how many.
+     */
+    private fun copyToDownloads(ctx: Context, name: String, data: ByteArray): Int {
+        val cr = ctx.contentResolver
+        val mine = inDownloads(ctx)
+        val uri = mine.firstOrNull { it.second == name }?.first ?: cr.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, android.content.ContentValues().apply {
+            put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
+            put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, DOWNLOADS_DIR)
+        }) ?: return 0
+        (cr.openOutputStream(uri, "wt") ?: return 0).use { it.write(data) }
+        if (cr.openInputStream(uri)?.use { it.readBytes() }?.contentEquals(data) != true) error("the Downloads copy didn't check out")
+        mine.filter { newName.matches(it.second) && it.second != name }.sortedByDescending { it.second }.drop(6)
+            .forEach { (u, _) -> runCatching { cr.delete(u, null, null) } }
+        return mine.filter { oldName.matches(it.second) }.count { (u, _) -> runCatching { cr.delete(u, null, null) > 0 }.getOrDefault(false) }
+    }
+
+    /** For "Delete all Orbit data": the copies in Downloads/Orbit too. */
+    fun deleteDownloads(ctx: Context) = inDownloads(ctx).filter { oldName.matches(it.second) || newName.matches(it.second) }
+        .forEach { (u, _) -> runCatching { ctx.contentResolver.delete(u, null, null) } }
+
     suspend fun exportTo(ctx: Context, uri: Uri) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        ctx.contentResolver.openOutputStream(uri)?.use { it.write(build(ctx).toString(2).toByteArray()) }
+        val key = BackupLock.current(ctx) ?: error("set a backup password first")
+        (ctx.contentResolver.openOutputStream(uri, "wt") ?: error("couldn't open the file")).use { it.write(BackupLock.lock(build(ctx).toString(), key)) }
         Hub.settings.update { it.copy(lastBackup = System.currentTimeMillis()) }
     }
 
     /** Restores Orbit's own data. Texts themselves stay in the phone's SMS database. */
-    suspend fun restore(ctx: Context, uri: Uri): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { restore0(ctx, uri) }
+    suspend fun restore(ctx: Context, uri: Uri, password: String? = null): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { restore0(ctx, uri, password) }
 
-    private suspend fun restore0(ctx: Context, uri: Uri): String {
-        val text = ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.readText() ?: return "Couldn't open file"
+    /** Throws [BackupLock.NeedsPassword] when the file was locked with a password this phone doesn't have. */
+    private suspend fun restore0(ctx: Context, uri: Uri, password: String?): String {
+        val data = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return "Couldn't open file"
+        val text = if (BackupLock.isLocked(data)) BackupLock.open(data, password, BackupLock.current(ctx)) else data.toString(Charsets.UTF_8)
         val j = JSONObject(text)
         if (j.optString("app") != "contact-hub") return "That isn't a Orbit backup"
         val dao = Hub.db.dao()

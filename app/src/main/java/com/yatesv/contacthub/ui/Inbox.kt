@@ -116,6 +116,8 @@ data class ConvRow(
     val outgoing: Boolean = false,
     /** How many messages are waiting (0 when read) */
     val unreadCount: Int = 0,
+    /** Text you typed there but didn't send */
+    val draft: String = "",
 )
 
 object InboxData {
@@ -141,6 +143,7 @@ object InboxData {
 
     /** The line under the name, with "You:" in front of your own messages. */
     fun preview(r: ConvRow): String = when {
+        r.draft.isNotBlank() -> "Draft: " + r.draft.trim()
         !r.outgoing || r.snippet.isBlank() -> r.snippet
         r.snippet.startsWith("Reacted ") -> "You r" + r.snippet.drop(1)
         else -> "You: " + r.snippet
@@ -159,6 +162,7 @@ object InboxData {
         val locals = dao.allLocal().groupBy { it.convKey }
         val blocked = Hub.contacts.blockedList().map { Phone.norm(it) }.toSet()
         val seen = HashSet<String>()
+        val drafts = com.yatesv.contacthub.data.Drafts.all(Hub.app)
 
         fun row(key: String, thread: Long, addresses: List<String>, snippet: String, date: Long, lastIn: Long): ConvRow {
             val meta = metas[key] ?: ConvMeta(key)
@@ -177,6 +181,7 @@ object InboxData {
                 meta = meta,
                 category = Categorize.of(key, snip, isContact, addresses.size == 1 && Phone.norm(addresses[0]) in blocked),
                 isGroup = isGroup,
+                draft = drafts[key].orEmpty(),
                 lastIncoming = lastIncoming,
                 // Newer than anything received = you sent it (the phone's list doesn't say which)
                 outgoing = if (localLast != null && localLast.date > date) localLast.outgoing else date > lastIncoming + 2_000,

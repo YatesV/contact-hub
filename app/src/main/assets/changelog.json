@@ -4,10 +4,13 @@
     {
       "build": "next",
       "date": "2026-12-25T20:00",
-      "title": "One tap to text a game back",
+      "title": "Games in 2.5D that play live",
       "notes": [
-        "Friends without Orbit now get a Text it back button after their turn. It opens a text to you with their turn already in it, so they just hit send",
-        "This works by putting your number in the game links you send. Change it or leave it out in + → Games. Group chats never include it"
+        "All four games are redrawn with real depth: a thick board you see through, darts that fly in and stick, cups that splash and letter tiles that lift. They shift a little as you tilt your phone",
+        "Turns now go straight between you and a friend after the first text, even if they play in their browser. Nothing to set up. If they've put the game away, your turn goes as a text like before",
+        "When a friend plays while Orbit is closed, you get a notification. That can take a few minutes, or longer if they take hours",
+        "Moves pass through public relays, locked so only the two of you can read them. Turn it off with Play live in + → Games. Group chats still use texts",
+        "If a friend's browser can't connect, Text it back opens a text to you with their turn already in it. That works by putting your number in the links you send, which you can change in + → Games"
       ]
     },
     {

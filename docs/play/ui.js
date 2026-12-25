@@ -7,7 +7,7 @@ const info = app ? JSON.parse(app.info()) : {}
 const cv = $('cv'), c2 = cv.getContext('2d')
 const LINK = 'https://yatesv.github.io/contact-hub/play/#'
 const phone = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) ? 'apple' : /Android/.test(navigator.userAgent) ? 'android' : ''
-let replyTo = null
+let replyTo = null, live = null, waitingOn = null
 const calm = window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches
 
 if (app) { document.documentElement.style.setProperty('--top', (info.top || 0) + 'px'); document.documentElement.style.setProperty('--bottom', (info.bottom || 0) + 'px') }
@@ -18,7 +18,9 @@ const disk = {
 }
 
 const ui = {
-  s: null, me: 0, them: info.them || 'They', w: 0, h: 0, dpr: 1, area: { x: 0, y: 0, w: 0, h: 0 }, game: null, bits: [],
+  s: null, me: 0, them: info.them || 'They', heard: false, w: 0, h: 0, dpr: 1, area: { x: 0, y: 0, w: 0, h: 0 }, game: null, bits: [],
+  /** Where you're looking from, -1 to 1 each way: follows the phone as you tilt it, and drifts a little on its own. */
+  look: { x: 0, y: 0 },
   hint(t) { $('hint').textContent = t },
   buttons(list) {
     const box = $('btns'); box.textContent = ''
@@ -40,6 +42,7 @@ const ui = {
     const st = Core.status(n)
     if (st.over) result(n, st)
     const list = [{ text: app ? 'Send to ' + (info.them || 'them') : replyTo && phone ? 'Text it back' : 'Send your turn', main: true, run: b => send(n, b) }]
+    if (live || info.live) list[0].text = app ? list[0].text : 'Send'
     if (undo && !st.over) list.unshift({ text: 'Undo', run: () => { ui.buttons([]); undo(); ui.active(ui.me) } })
     ui.buttons(list)
   },
@@ -52,17 +55,73 @@ function result(s, st) {
   if (won) { ui.buzz('win'); for (let i = 0; i < 4; i++) setTimeout(() => ui.burst(ui.w * (0.2 + 0.2 * i), ui.h * 0.3, 40), i * 160) }
 }
 
+const nameOf = s => live.key + s.g + s.id
+/** The newest turn of a live game, and which player you are, so the same link always opens where you left off. */
+function keep(s) { disk.set('live.' + nameOf(s), Core.encode(s)); disk.set('me.' + nameOf(s), ui.me) }
+
+/** A turn that went out live: stay here until theirs comes back. */
+function holdOn(s, text) {
+  waitingOn = s; ui.heard = false
+  if (Core.status(s).over) { ui.hint(text || ''); ui.buttons([{ text: 'Play again', main: true, run: () => begin(Core.create(s.g)) }]); return }
+  ui.active(1 - ui.me); ui.hint(text || `Sent. Waiting for ${info.them || 'them'}`)
+}
+/** Their next turn, from the relay (or from Orbit, when this page is inside it). True = it's on the screen now. */
+function theirTurn(s) {
+  const now = waitingOn || ui.s
+  if (!now || !ui.game) return false
+  const next = Core.later(now, s) && (s.turn - 1) % 2 !== ui.me
+  // Or they started a new one, and this one is finished
+  if (!next && !(s.turn === 1 && s.id !== now.id && Core.status(now).over)) return false
+  ui.buzz('good'); begin(s); document.title = 'Your turn!'
+  if (live) keep(s)
+  return true
+}
+/** The other phone has your turn. */
+function gotIt(id, turn) {
+  if (!waitingOn || id !== waitingOn.g + waitingOn.id || turn !== waitingOn.turn) return
+  ui.heard = true
+  if (Core.status(waitingOn).over) { ui.hint(''); return }
+  ui.hint(`${info.them || 'They'} got it. Waiting for their turn`); ui.buttons([])
+}
+/** Tells the other phone its turn arrived, so it doesn't have to text you. Only while you're really looking. */
+const ack = s => { if (live && document.visibilityState === 'visible') live.got(s) }
+function goLive(key) {
+  if (live && live.key === key) return Promise.resolve()
+  if (live) live.stop()
+  let ready = false
+  live = Live(key, { turn: s => { if (ready && theirTurn(s)) ack(s) }, got: (id, turn) => { if (ready) gotIt(id, turn) } },
+    { get: () => disk.get('slot.' + key), set: v => disk.set('slot.' + key, v) })
+  // A relay that doesn't answer shouldn't keep anyone from playing
+  return Promise.race([live.start(), wait(4000)]).then(() => { ready = true })
+}
+
 async function send(s, button, other) {
   const code = Core.encode(s)
   disk.set('sent.' + code, 1)
-  if (app) { app.send(code); return }
+  if (app) { app.send(code); if (info.live) { ui.buttons([]); holdOn(s, 'Sending…') } return }
+  if (live && !other) {
+    ui.buttons([]); ui.hint('Sending…')
+    if (await live.turn(s)) {
+      keep(s); holdOn(s)
+      // Orbit may be closed. It checks by itself, but a text is the sure way
+      setTimeout(() => {
+        if (waitingOn !== s || ui.heard) return
+        const over = Core.status(s).over, tell = { text: 'Text them too', run: b => send(s, b, 'text') }
+        ui.hint(over ? '' : "Sent. Leave this open, or close it and they'll text you")
+        ui.buttons(over ? [tell, { text: 'Play again', main: true, run: () => begin(Core.create(s.g)) }] : [tell])
+      }, 9000)
+      return
+    }
+    ui.hint("Couldn't reach the game. Text your turn instead"); ui.buttons([{ text: 'Try again', run: b => send(s, b) }, { text: 'Text it back', main: true, run: b => send(s, b, 'text') }])
+    return
+  }
   const [name, emoji] = Core.NAMES[s.g], over = Core.status(s).over
-  const text = `${emoji} ${name}: ${over ? 'game over' : 'your turn'}\n${LINK}${code}`
+  const text = `${emoji} ${name}: ${over ? 'game over' : 'your turn'}\n${LINK}${code}${live ? '~k' + live.key : ''}`
   // Straight into the chat with them, already typed out: all that's left is the send button
-  if (replyTo && phone && !other) {
+  if (replyTo && phone && other !== true) {
     location.href = `sms:${replyTo}${phone === 'apple' ? '&' : '?'}body=${encodeURIComponent(text)}`
     ui.hint('Just hit send in your texts. When they play, you get a new link')
-    ui.buttons([{ text: 'Another way', run: b => send(s, b, true) }, { text: 'Open it again', main: true, run: b => send(s, b) }])
+    ui.buttons([{ text: 'Another way', run: b => send(s, b, true) }, { text: 'Open it again', main: true, run: b => send(s, b, 'text') }])
     return
   }
   if (navigator.share) { try { await navigator.share({ text }); done() } catch (e) { if (e && e.name !== 'AbortError') copy() } } else copy()
@@ -71,7 +130,7 @@ async function send(s, button, other) {
 }
 
 function begin(s, waiting) {
-  ui.s = s; ui.bits = []; ui.big(''); ui.buttons([]); ui.hint('')
+  waitingOn = null; ui.s = s; ui.bits = []; ui.big(''); ui.buttons([]); ui.hint('')
   ui.me = s.turn ? (waiting ? (s.turn - 1) % 2 : s.turn % 2) : 0
   document.title = Core.NAMES[s.g][0]
   ;[0, 1].forEach(i => $('p' + i).style.setProperty('--c', COLORS[i]))
@@ -81,6 +140,7 @@ function begin(s, waiting) {
 }
 async function run(s, waiting) {
   const game = ui.game, st = Core.status(s), again = { text: 'Play again', main: true, run: () => begin(Core.create(s.g)) }
+  if (waiting && live) waitingOn = s
   if (waiting) {
     if (game.still) game.still(); ui.scores()
     if (st.over) { result(s, st); ui.buttons([again]) } else { ui.active(1 - ui.me); ui.hint(`Waiting for ${info.them || 'them'} to play`) }
@@ -116,12 +176,24 @@ function frame(now) {
   c2.setTransform(ui.dpr, 0, 0, ui.dpr, 0, 0)
   const g = c2.createRadialGradient(ui.w / 2, -ui.h * 0.1, 0, ui.w / 2, ui.h * 0.2, ui.h * 0.95); g.addColorStop(0, '#2b3478'); g.addColorStop(0.55, '#141838'); g.addColorStop(1, '#0b0d17')
   c2.fillStyle = g; c2.fillRect(0, 0, ui.w, ui.h)
+  const k = 1 - Math.pow(0.01, dt), drift = calm ? 0 : 0.16
+  ui.look.x += ((lean ? lean.x : 0) + Math.sin(now / 2600) * drift - ui.look.x) * k; ui.look.y += ((lean ? lean.y : 0) + Math.sin(now / 3700) * drift - ui.look.y) * k
   if (ui.game) ui.game.draw(c2, now, dt)
   ui.bits = ui.bits.filter(b => (b.t += dt) < 1.8)
   ui.bits.forEach(b => { b.vy += 620 * dt; b.vx *= 0.985; b.x += b.vx * dt; b.y += b.vy * dt; b.r += dt * 7; c2.save(); c2.globalAlpha = Math.min(1, (1.8 - b.t) * 2); c2.translate(b.x, b.y); c2.rotate(b.r); c2.fillStyle = b.c; c2.fillRect(-b.s / 2, -b.s / 3, b.s, b.s * 0.66); c2.restore() })
   requestAnimationFrame(frame)
 }
 
+let lean = null, rest = null
+if (!calm) addEventListener('deviceorientation', e => {
+  if (e.gamma === null || e.beta === null) return
+  const side = screen.orientation && screen.orientation.angle % 180 ? 1 : 0
+  if (side) { lean = null; return }
+  // However you hold it is the middle, and that catches up slowly
+  if (!rest) rest = { g: e.gamma, b: e.beta }
+  rest.g += (e.gamma - rest.g) * 0.01; rest.b += (e.beta - rest.b) * 0.01
+  lean = { x: Math.max(-1, Math.min(1, (e.gamma - rest.g) / 22)), y: Math.max(-1, Math.min(1, (e.beta - rest.b) / 22)) }
+})
 let finger = null
 cv.addEventListener('pointerdown', e => { if (finger !== null || !ui.game) return; finger = e.pointerId; try { cv.setPointerCapture(finger) } catch (x) { } ui.game.down(e.clientX, e.clientY) })
 cv.addEventListener('pointermove', e => { if (e.pointerId === finger && ui.game) ui.game.move(e.clientX, e.clientY) })
@@ -130,15 +202,33 @@ addEventListener('resize', fit)
 $('x').onclick = () => { if (app) app.close(); else { ui.game = null; ui.big(''); ui.hint(''); ui.buttons([]); menu() } }
 
 /** #f1.… = a game someone sent, #new-f = start one, nothing = pick one. */
-function start() {
+async function start() {
   let h = ''; try { h = decodeURIComponent(location.hash.slice(1)) } catch (e) { h = '?' }
-  const l = Core.split(h); h = l.code; replyTo = app ? null : l.to
+  const l = Core.split(h); h = l.code; if (l.to || l.key || !live) replyTo = app ? null : l.to
   const fresh = /^new-([fdpw])$/.exec(h)
   if (fresh) return begin(Core.create(fresh[1]))
   const s = Core.decode(h)
+  if (s && !app && l.key) {
+    // The link stays good for the whole game: go on from the newest turn, wherever that is
+    const kept = Core.decode(disk.get('live.' + l.key + s.g + s.id) || ''), had = disk.get('me.' + l.key + s.g + s.id)
+    let me = had === 0 || had === 1 ? had : disk.get('sent.' + h) ? (s.turn - 1) % 2 : s.turn % 2
+    ui.hint('Joining…'); $('menu').style.display = 'none'
+    await goLive(l.key)
+    const far = live.newest(s.g, s.id); let now = Core.later(s, kept) ? kept : s; if (Core.later(now, far)) now = far
+    // That one's finished and there's a newer game: go there
+    const last = live.last()
+    if (Core.status(now).over && last && last.id !== now.id) { const m = disk.get('me.' + nameOf(last)); now = last; me = m === 0 || m === 1 ? m : 1 }
+    const mine = (now.turn - 1) % 2 === me
+    begin(now, mine); keep(now)
+    if (!mine) ack(now)
+    return
+  }
   if (s) return begin(s, app ? !!info.waiting : !!disk.get('sent.' + h))
   menu()
   if (h) ui.hint("That link isn't a game")
 }
 addEventListener('hashchange', () => { if (!app) start() })
+// Orbit calls these when this page is inside it and the game is live
+if (app) window.orbitLive = { turn(code) { const s = Core.decode(code); if (s) theirTurn(s) }, got(id, turn) { gotIt(id, turn) },
+  texted() { if (waitingOn) ui.hint(Core.status(waitingOn).over ? '' : `${info.them || 'They'} stepped away, so your turn went as a text`) } }
 fit(); start(); requestAnimationFrame(frame)

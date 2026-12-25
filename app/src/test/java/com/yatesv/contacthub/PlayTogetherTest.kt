@@ -80,7 +80,11 @@ class GamesTest {
     /** The same link is read in docs/play/test.mjs. */
     @Test fun friendsWithoutOrbitCanTextTheirTurnBack() {
         val c = code("f1.abcde.1.3"); val t = Games.text(c, "+13375550101")
-        assertEquals("🔴 Four in a row: your turn\nhttps://yatesv.github.io/contact-hub/play/#$c~657ggid5l", t)
+        assertEquals("🔴 Four in a row: your turn\nhttps://yatesv.github.io/contact-hub/play/#$c~n657ggid5l", t)
+        // With a live key too, in any order of being cut off
+        val both = Games.text(c, "+13375550101", "abc123def456")
+        assertTrue(both, both.endsWith("#$c~kabc123def456~n657ggid5l")); assertEquals(c, Games.find(both)!!.code); assertEquals("", Games.extra(both)); assertEquals("abc123def456", Games.keyIn(both))
+        assertNull(Games.keyIn(t)); assertNull(Games.keyIn(Games.text(c, null, "abc123def456").dropLast(1))); assertNull(Games.keyIn("https://evil.example/#$c~kabc123def456"))
         assertEquals(c, Games.find(t)!!.code); assertEquals("", Games.extra(t)); assertEquals("🔴 Four in a row: your turn", Games.label(t))
         listOf(null, "", "911", "hello", "+0123456789").forEach { assertEquals(Games.text(c), Games.text(c, it)) }
         assertEquals("+13375550101", Games.full("(337) 555-0101", "us")); assertEquals("+13375550101", Games.full("+1 337-555-0101", "gb")); assertEquals("+447911123456", Games.full("+44 7911 123456", "us"))
@@ -172,7 +176,7 @@ class PlayTogetherTest {
     }
 
     @Test fun theGamesPageIsInsideTheApp() {
-        listOf("index.html", "core.js", "games.js", "ui.js", "words.txt", "words-license.txt").forEach { f ->
+        listOf("index.html", "core.js", "games.js", "live.js", "ui.js", "words.txt", "words-license.txt").forEach { f ->
             assertEquals(f, java.io.File("../docs/play/$f").readText(), Hub.app.assets.open("play/$f").bufferedReader().readText())
         }
     }

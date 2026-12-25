@@ -140,6 +140,7 @@ class MainActivity : FragmentActivity() {
         super.onPause()
         Nav.pausedAt = System.currentTimeMillis()
         com.yatesv.contacthub.engine.AppState.foreground = false
+        com.yatesv.contacthub.engine.LiveGames.sleep(this)
         // You left: new messages in the chat that was open should notify again
         Hub.openConv = ""
     }
@@ -148,6 +149,7 @@ class MainActivity : FragmentActivity() {
         super.onResume()
         val s = Hub.settings.value
         com.yatesv.contacthub.engine.AppState.foreground = true
+        com.yatesv.contacthub.engine.LiveGames.wake(this)
         com.yatesv.contacthub.engine.MockStore.resumeIfNeeded(this)
         // Messages waiting to go over RCS can go now that Orbit is open
         com.yatesv.contacthub.engine.SendQueue.wakeHeld(this, drive = true)

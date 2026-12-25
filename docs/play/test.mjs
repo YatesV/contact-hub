@@ -52,13 +52,23 @@ bad.forEach(t => assert.equal(C.decode(C.sign(t)), null, t))
 assert.ok(C.decode(C.sign('f1.abcde.1.3'))); assert.equal(C.decode('f1.abcde.1.3'), null)
 samples.forEach(l => { const t = l.split(' ')[0]; assert.match(t, /[a-z0-9]$/); assert.equal(C.decode(t.slice(0, -1)), null); assert.equal(C.decode(t.slice(0, -3)), null) })
 assert.equal(C.decode(null), null)
-// Who to text back. The same link is checked in GamesTest.kt
-const linkWithNumber = 'f1.abcde.1.3.1~657ggid5l'
-{ const r = C.split(linkWithNumber); assert.deepEqual(r, { code: 'f1.abcde.1.3.1', to: '+13375550101' }); assert.ok(C.decode(r.code)) }
-assert.deepEqual(C.split('f1.abcde.1.3.1'), { code: 'f1.abcde.1.3.1', to: null })
-for (let i = 1; i < 10; i++) assert.equal(C.split(linkWithNumber.slice(0, -i)).to, null, 'cut off by ' + i)
-for (const x of ['~', '~zz', '~javascript', '~1&body=x', '~~', '~zzzzzzzzzzaa']) assert.equal(C.split('f1.abcde.1.3.1' + x).to, null, x)
+// Who to text back, and the key of a live game. The same link is checked in GamesTest.kt
+const base = 'f1.abcde.1.3.1', linkWithBoth = base + '~kabc123def456~n657ggid5l'
+{ const r = C.split(linkWithBoth); assert.deepEqual(r, { code: base, to: '+13375550101', key: 'abc123def456' }); assert.ok(C.decode(r.code)) }
+assert.deepEqual(C.split(base), { code: base, to: null, key: null }); assert.equal(C.split(base + '~n657ggid5l').to, '+13375550101')
+for (let i = 1; i < 10; i++) assert.equal(C.split(linkWithBoth.slice(0, -i)).to, null, 'cut off by ' + i)
+for (const x of ['~', '~zz', '~javascript', '~n1&body=x', '~~', '~nzzzzzzzzzzaa', '~kABC123DEF456', '~kabc', '~kabc123def4567']) { const r = C.split(base + x); assert.equal(r.to, null, x); assert.equal(r.key, null, x) }
+{ const at = m => C.decode(C.sign('f1.abcde.' + m.length + '.' + m)); assert.ok(C.later(at('33'), at('334'))); assert.ok(!C.later(at('334'), at('33'))); assert.ok(!C.later(at('33'), at('434'))); assert.ok(!C.later(at('33'), null)) }
 for (let i = 0; i < 20000; i++) { const t = samples[i % samples.length].split(' ')[0].split(''); t[Math.floor(Math.random() * (t.length - 2))] = 'aZ0.9-_<%'[i % 9]; const s = C.decode(C.sign(t.join('').slice(0, -2))); if (s) assert.deepEqual(C.decode(C.encode(s)), s) }
 const longest = Math.max(...samples.map(s => s.split(' ')[0].length)); assert.ok(longest < 110, 'links stay short: ' + longest)
 if (process.argv[2]) writeFileSync(process.argv[2], samples.concat(bad.filter(b => b && !b.includes(' ')).map(b => C.sign(b) + ' bad')).join('\n') + '\n')
 console.log(`ok: ${samples.length} samples, longest code ${longest}, ${boards}/39 boards with 60+ words`)
+
+// Live turns: signing (the official BIP-340 test), and a message only the key opens. The same ones are in LiveGamesTest.kt
+const W = createRequire(import.meta.url)('./live.js')
+assert.equal(await W.sign(new Uint8Array(32), 3n, new Uint8Array(32)), 'e907831f80848d1069a5371b402410364bdf1c5f8307b0084c55f1ce2dca821525f66a4a85ea8b71e482a74f382d2ce5ebeee8fdb2172f477df4900d310536c0')
+const kk = await W.lock('abc123def456'), sealed = await W.seal(kk, '{"c":["x"],"g":""}')
+assert.equal(await W.unseal(kk, sealed), '{"c":["x"],"g":""}'); await assert.rejects(W.unseal(await W.lock('abc123def457'), sealed))
+assert.equal(await W.unseal(kk, 'uKd3ihpeiTveVz6DG3sYBSgImQBQ/e3FENZqSQHiiOBptiz3sqttrQRZk8xzEg=='), '{"c":["x"],"g":""}')
+assert.deepEqual([(await W.side('abc123def456', 'a')).pub, (await W.side('abc123def456', 'b')).pub], ['02aff80feadd7840c171f56cf0728f058e894146ec4e5057d98a63ca6ad77f66', 'c352477127d8e1646c2ba8c3044055376c1d9600b5525c62d8bfe82b6571da51'])
+console.log('live ok')

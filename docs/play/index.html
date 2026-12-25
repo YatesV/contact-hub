@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' wss://nos.lol wss://relay.primal.net wss://offchain.pub; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#0b0d17">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
@@ -47,6 +47,7 @@ button:active{transform:scale(.96)}
 <div id="menu"></div>
 <script src="core.js"></script>
 <script src="games.js"></script>
+<script src="live.js"></script>
 <script src="ui.js"></script>
 </body>
 </html>

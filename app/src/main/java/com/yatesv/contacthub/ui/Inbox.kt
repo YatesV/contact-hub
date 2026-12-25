@@ -4,6 +4,7 @@ import android.content.Intent
 import android.provider.Settings as AndroidSettings
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -15,7 +16,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material3.LargeTopAppBar
@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -38,6 +40,8 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Close
@@ -74,6 +78,10 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -102,6 +110,10 @@ data class ConvRow(
     val category: Category,
     val isGroup: Boolean,
     val lastIncoming: Long = 0,
+    /** The newest message is yours: the row says "You: …" */
+    val outgoing: Boolean = false,
+    /** How many messages are waiting (0 when read) */
+    val unreadCount: Int = 0,
 )
 
 object InboxData {
@@ -124,6 +136,17 @@ object InboxData {
         val r = if (Hub.settings.value.convertReactions) Reactions.parse(raw) else null
         return if (r != null) "Reacted ${r.emoji} to “${r.target.take(40)}”" else raw
     }
+
+    /** The line under the name, with "You:" in front of your own messages. */
+    fun preview(r: ConvRow): String = when {
+        !r.outgoing || r.snippet.isBlank() -> r.snippet
+        r.snippet.startsWith("Reacted ") -> "You r" + r.snippet.drop(1)
+        else -> "You: " + r.snippet
+    }
+
+    /** The same text can be in the phone's texts and in Orbit's own copy: that counts once. */
+    fun countUnread(texts: List<Pair<String, Long>>, own: List<Pair<String, Long>>): Int =
+        (texts.size + own.count { (b, d) -> texts.none { (tb, td) -> tb.trim() == b.trim() && kotlin.math.abs(td - d) < 180_000 } }).coerceAtLeast(1)
 
     suspend fun load(): List<ConvRow> {
         val s = Hub.settings.value
@@ -153,6 +176,8 @@ object InboxData {
                 category = Categorize.of(key, snip, isContact, addresses.size == 1 && Phone.norm(addresses[0]) in blocked),
                 isGroup = isGroup,
                 lastIncoming = lastIncoming,
+                // Newer than anything received = you sent it (the phone's list doesn't say which)
+                outgoing = if (localLast != null && localLast.date > date) localLast.outgoing else date > lastIncoming + 2_000,
             )
         }
 
@@ -166,7 +191,13 @@ object InboxData {
             val last = list.last()
             rows += row(key, 0, Phone.addresses(key), last.body, last.date, 0)
         }
-        return rows.sortedWith(compareByDescending<ConvRow> { it.meta.pinned }.thenByDescending { it.date })
+        fun readUpTo(r: ConvRow) = maxOf(r.meta.lastRead, installTime)
+        val waiting = Hub.sms.unreadSince(rows.filter { it.unread }.associate { it.threadId to readUpTo(it) })
+        return rows.map { r ->
+            if (!r.unread) r
+            else r.copy(unreadCount = countUnread(waiting[r.threadId].orEmpty(),
+                locals[r.key].orEmpty().filter { !it.outgoing && it.date > readUpTo(r) }.map { it.body to it.date }))
+        }.sortedWith(compareByDescending<ConvRow> { it.meta.pinned }.thenByDescending { it.date })
     }
 
     suspend fun updateMeta(key: String, block: (ConvMeta) -> ConvMeta) {
@@ -191,7 +222,7 @@ fun InboxScreen(mode: InboxMode = InboxMode.NORMAL) {
     var rows by remember { mutableStateOf(InboxData.cache) }
     var filter by remember { mutableStateOf("all") }
     var menu by remember { mutableStateOf(false) }
-    var actionsFor by remember { mutableStateOf<ConvRow?>(null) }
+    val rowBounds = remember { HashMap<String, androidx.compose.ui.geometry.Rect>() }
     var folderFor by remember { mutableStateOf<ConvRow?>(null) }
     var snoozeFor by remember { mutableStateOf<ConvRow?>(null) }
     var showSnoozed by remember { mutableStateOf(false) }
@@ -199,6 +230,12 @@ fun InboxScreen(mode: InboxMode = InboxMode.NORMAL) {
     val snoozes = remember(version, orbitV) { Hub.orbit.snoozes() }
     fun snoozed(r: ConvRow) = snoozes[r.key]?.let { (until, at) -> com.yatesv.contacthub.data.Snooze.hidden(until, at, r.lastIncoming) } == true
     val view = androidx.compose.ui.platform.LocalView.current
+    fun openMenu(r: ConvRow) {
+        Haptics.long(view)
+        ConvMenu.open = ConvMenu.Request(r, rowBounds[r.key], snoozed = snoozes.containsKey(r.key),
+            onOpen = { ChatCache.preload(r.key); Nav.go(Screen.Chat(r.key)) },
+            onSnooze = { snoozeFor = r }, onFolder = { folderFor = r })
+    }
 
     LaunchedEffect(version, settings.olderThan6Months) {
         if (rows != null) kotlinx.coroutines.delay(150)
@@ -222,7 +259,7 @@ fun InboxScreen(mode: InboxMode = InboxMode.NORMAL) {
     }
 
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val pinned = if (mode == InboxMode.NORMAL && filter == "all") visible.filter { it.meta.pinned } else emptyList()
+    val pinned = if (mode == InboxMode.NORMAL && filter == "all") visible.filter { it.meta.pinned }.take(9) else emptyList() // any more stay in the list below
     val list = visible.filter { it !in pinned }
     // Warm the chats you're most likely to open so they come up instantly
     LaunchedEffect(mode) { (pinned + list).take(6).forEach { ChatCache.preload(it.key) } }
@@ -266,7 +303,7 @@ fun InboxScreen(mode: InboxMode = InboxMode.NORMAL) {
         },
     ) { pad ->
         // Blur the list back when a long-press action dialog is up, so it reads as lifted in front
-        Column(Modifier.padding(pad).fillMaxSize().recedeBehind(actionsFor != null || snoozeFor != null || folderFor != null, settings.foldIntensity)) {
+        Column(Modifier.padding(pad).fillMaxSize().recedeBehind(ConvMenu.open != null || snoozeFor != null || folderFor != null, settings.foldIntensity)) {
             if (mode == InboxMode.NORMAL) UpdateBanner()
             androidx.compose.animation.AnimatedVisibility(banner.isNotBlank()) { Banner(banner) { Hub.banner.value = "" } }
             // ✕ hides these until the message changes / Orbit restarts
@@ -298,7 +335,7 @@ fun InboxScreen(mode: InboxMode = InboxMode.NORMAL) {
                         }
                     }
                     if (pinned.isNotEmpty()) item(key = "pinned") {
-                        PinnedGrid(pinned, onOpen = { ChatCache.preload(it.key); Nav.go(Screen.Chat(it.key)) }, onLong = { Haptics.long(view); actionsFor = it })
+                        PinnedGrid(pinned, onOpen = { ChatCache.preload(it.key); Nav.go(Screen.Chat(it.key)) }, onLong = { openMenu(it) }, onBounds = { k, b -> rowBounds[k] = b })
                     }
                     if (list.isEmpty() && pinned.isEmpty()) item(key = "empty") {
                         EmptyState(Icons.Default.ChatBubbleOutline, "Nothing here", when (mode) {
@@ -310,7 +347,8 @@ fun InboxScreen(mode: InboxMode = InboxMode.NORMAL) {
                     items(list, key = { it.key }) { r ->
                         Box(Modifier.animateItem(fadeInSpec = Motion.spec(), fadeOutSpec = Motion.spec(), placementSpec = Motion.spec())) {
                           SwipeRow(r, settings.swipeLeft, settings.swipeRight) {
-                            ConvItem(r, onClick = { ChatCache.preload(r.key); Nav.go(Screen.Chat(r.key)) }, onLong = { Haptics.long(view); actionsFor = r })
+                            ConvItem(r, onClick = { ChatCache.preload(r.key); Nav.go(Screen.Chat(r.key)) }, onLong = { openMenu(r) },
+                                onBounds = { rowBounds[r.key] = it })
                         } }
                     }
                     item { Spacer(Modifier.height(24.dp)) }
@@ -320,35 +358,6 @@ fun InboxScreen(mode: InboxMode = InboxMode.NORMAL) {
     }
 
     snoozeFor?.let { r -> SnoozeDialog(r.key) { snoozeFor = null } }
-    actionsFor?.let { r ->
-        AlertDialog(
-            onDismissRequest = { actionsFor = null },
-            title = { Text(r.name) },
-            text = {
-                Column {
-                    fun act(label: String, block: suspend () -> Unit) = @Composable {
-                        TextButton({ actionsFor = null; scope.launch { block() } }, Modifier.fillMaxWidth()) { Text(label, Modifier.fillMaxWidth()) }
-                    }
-                    act(if (r.meta.pinned) "Unpin" else "Pin") { InboxData.updateMeta(r.key) { it.copy(pinned = !it.pinned) } }()
-                    act(if (r.meta.archived) "Unarchive" else "Archive") { InboxData.updateMeta(r.key) { it.copy(archived = !it.archived) } }()
-                    act(if (r.meta.muted) "Unmute" else "Mute") { InboxData.updateMeta(r.key) { it.copy(muted = !it.muted) } }()
-                    act(if (r.meta.hidden) "Unhide" else "Hide (move to hidden chats)") { InboxData.updateMeta(r.key) { it.copy(hidden = !it.hidden) } }()
-                    act("Mark as read") { ActionReceiver.markRead(r.key) }()
-                    TextButton({ snoozeFor = r; actionsFor = null }, Modifier.fillMaxWidth()) { Text(if (snoozes.containsKey(r.key)) "Snoozed · change…" else "Snooze…", Modifier.fillMaxWidth()) }
-                    TextButton({ folderFor = r; actionsFor = null }, Modifier.fillMaxWidth()) { Text("Move to folder…", Modifier.fillMaxWidth()) }
-                    if (!r.isGroup && r.addresses.isNotEmpty()) {
-                        val blocked = remember(r.key, r.category) { r.category == Category.SPAM && runCatching { Hub.contacts.isBlocked(r.addresses[0]) }.getOrDefault(false) }
-                        act(if (blocked) "Unblock" else "Block") {
-                            if (!Hub.contacts.setBlocked(r.addresses[0], !blocked)) Hub.banner.value = "Make Orbit your default phone app to block numbers."
-                            Hub.changed()
-                        }()
-                    }
-                }
-            },
-            confirmButton = { TextButton({ actionsFor = null }) { Text("Close") } },
-        )
-    }
-
     folderFor?.let { r -> FolderDialog(r.key.ifBlank { null }, folders) { folderFor = null } }
 }
 
@@ -390,18 +399,29 @@ private fun FolderDialog(key: String?, folders: List<Folder>, onDone: () -> Unit
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+/** What a swipe does, and how it looks behind the row. */
+private class SwipeLook(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val color: Color)
+
+private fun swipeLook(action: String, r: ConvRow): SwipeLook = when (action) {
+    "archive" -> SwipeLook(if (r.meta.archived) "Unarchive" else "Archive", if (r.meta.archived) Icons.Default.Unarchive else Icons.Default.Archive, Color(0xFF1E8E3E))
+    "pin" -> SwipeLook(if (r.meta.pinned) "Unpin" else "Pin", Icons.Default.PushPin, Color(0xFF1A73E8))
+    "mute" -> SwipeLook(if (r.meta.muted) "Unmute" else "Mute", if (r.meta.muted) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff, Color(0xFFB45309))
+    else -> SwipeLook("Read", Icons.Default.DoneAll, Color(0xFF6D4AE0))
+}
+
 @Composable
 private fun SwipeRow(r: ConvRow, left: String, right: String, content: @Composable () -> Unit) {
     val scope = rememberCoroutineScope()
     val view = androidx.compose.ui.platform.LocalView.current
+    val row by androidx.compose.runtime.rememberUpdatedState(r)
     fun run(action: String) {
         Haptics.confirm(view)
         scope.launch {
             when (action) {
-                "archive" -> InboxData.updateMeta(r.key) { it.copy(archived = !it.archived) }
-                "pin" -> InboxData.updateMeta(r.key) { it.copy(pinned = !it.pinned) }
-                "mute" -> InboxData.updateMeta(r.key) { it.copy(muted = !it.muted) }
-                "read" -> ActionReceiver.markRead(r.key)
+                "archive" -> InboxData.updateMeta(row.key) { it.copy(archived = !it.archived) }
+                "pin" -> InboxData.updateMeta(row.key) { it.copy(pinned = !it.pinned) }
+                "mute" -> InboxData.updateMeta(row.key) { it.copy(muted = !it.muted) }
+                "read" -> ActionReceiver.markRead(row.key)
             }
         }
     }
@@ -413,18 +433,44 @@ private fun SwipeRow(r: ConvRow, left: String, right: String, content: @Composab
         }
         false
     })
+    // Far enough that letting go does it: the icon pops and you feel a tick
+    val armed = state.targetValue != SwipeToDismissBoxValue.Settled
+    LaunchedEffect(armed) { if (armed) Haptics.tap(view) }
     SwipeToDismissBox(
         state,
         enableDismissFromStartToEnd = right != "none",
         enableDismissFromEndToStart = left != "none",
         backgroundContent = {
-            val action = if (state.dismissDirection == SwipeToDismissBoxValue.StartToEnd) right else left
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 24.dp),
-                contentAlignment = if (state.dismissDirection == SwipeToDismissBoxValue.StartToEnd) Alignment.CenterStart else Alignment.CenterEnd) {
-                Text(action.replaceFirstChar { it.uppercase() }, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            val toRight = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+            if (state.dismissDirection != SwipeToDismissBoxValue.Settled) {
+                val look = swipeLook(if (toRight) right else left, r)
+                val pop by androidx.compose.animation.core.animateFloatAsState(if (armed) 1.15f else 0.8f, Motion.popSpec(), label = "swipe icon")
+                Box(Modifier.fillMaxSize().background(look.color).padding(horizontal = 22.dp),
+                    contentAlignment = if (toRight) Alignment.CenterStart else Alignment.CenterEnd) {
+                    Column(Modifier.graphicsLayer { scaleX = pop; scaleY = pop }, horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(look.icon, null, tint = Color.White)
+                        Text(look.label, color = Color.White, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
             }
         },
     ) { Box(Modifier.background(MaterialTheme.colorScheme.background)) { content() } }
+}
+
+/** Accent pill with how many messages are waiting; pops in and out. */
+@Composable
+private fun UnreadBadge(r: ConvRow, modifier: Modifier = Modifier) {
+    // Keeps the last number while it shrinks away, instead of flashing 0
+    val shown = remember { androidx.compose.runtime.mutableIntStateOf(r.unreadCount) }
+    if (r.unread) shown.intValue = r.unreadCount.coerceAtLeast(1)
+    androidx.compose.animation.AnimatedVisibility(r.unread, modifier, enter = androidx.compose.animation.scaleIn(Motion.popSpec()) + androidx.compose.animation.fadeIn(),
+        exit = androidx.compose.animation.scaleOut(Motion.spec()) + androidx.compose.animation.fadeOut()) {
+        Box(Modifier.heightIn(min = 20.dp).widthIn(min = 20.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).padding(horizontal = 6.dp),
+            contentAlignment = Alignment.Center) {
+            Text(if (shown.intValue > 99) "99+" else "${shown.intValue}", color = MaterialTheme.colorScheme.onPrimary,
+                style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+        }
+    }
 }
 
 /** Search field that opens full search (sits under the big title, like a phone's own apps). */
@@ -453,19 +499,19 @@ fun Pill(label: String, selected: Boolean, onClick: () -> Unit) {
 /** Pinned chats as big circles at the top. */
 @OptIn(ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun PinnedGrid(rows: List<ConvRow>, onOpen: (ConvRow) -> Unit, onLong: (ConvRow) -> Unit) {
+private fun PinnedGrid(rows: List<ConvRow>, onOpen: (ConvRow) -> Unit, onLong: (ConvRow) -> Unit, onBounds: (String, androidx.compose.ui.geometry.Rect) -> Unit) {
     androidx.compose.foundation.layout.FlowRow(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceEvenly, maxItemsInEachRow = 3,
     ) {
-        rows.take(9).forEach { r ->
-            Column(Modifier.width(110.dp).padding(vertical = 8.dp).clip(RoundedCornerShape(16.dp))
-                .combinedClickable(onClick = { onOpen(r) }, onLongClick = { onLong(r) }).padding(6.dp),
+        rows.forEach { r ->
+            Column(Modifier.width(110.dp).onGloballyPositioned { onBounds(r.key, it.boundsInWindow()) }.padding(vertical = 8.dp).clip(RoundedCornerShape(16.dp))
+                .combinedClickable(onClick = { onOpen(r) }, onLongClick = { onLong(r) }, onClickLabel = "Open chat", onLongClickLabel = "Chat options")
+                .semanticsUnread(r).padding(6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Box {
                     Avatar(r.name, r.photo, 76.dp, group = r.isGroup && r.photo == null, sharedKey = r.key)
-                    if (r.unread) Box(Modifier.align(Alignment.TopStart).size(16.dp).clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.background).padding(3.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+                    UnreadBadge(r, Modifier.align(Alignment.TopEnd).border(2.dp, MaterialTheme.colorScheme.background, CircleShape).padding(2.dp))
                 }
                 Text(r.name.substringBefore(' '), Modifier.padding(top = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelMedium, fontWeight = if (r.unread) FontWeight.SemiBold else FontWeight.Normal)
@@ -476,42 +522,43 @@ private fun PinnedGrid(rows: List<ConvRow>, onOpen: (ConvRow) -> Unit, onLong: (
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ConvItem(r: ConvRow, onClick: () -> Unit, onLong: () -> Unit) {
+fun ConvItem(r: ConvRow, onClick: () -> Unit, onLong: () -> Unit, onBounds: (androidx.compose.ui.geometry.Rect) -> Unit = {}) {
     val style = LocalChatStyle.current
-    val vPad = if (style.compact) 8.dp else 11.dp
-    val avatar = if (style.compact) 42.dp else 52.dp
+    val vPad = if (style.compact) 9.dp else 12.dp
+    val avatar = if (style.compact) 42.dp else 54.dp
     val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     Row(
-        Modifier.fillMaxWidth().pressScale(press, 0.985f)
+        Modifier.fillMaxWidth().onGloballyPositioned { onBounds(it.boundsInWindow()) }.pressScale(press, 0.985f)
             .combinedClickable(press, androidx.compose.material3.ripple(), onClick = onClick, onLongClick = onLong,
                 onClickLabel = "Open chat", onLongClickLabel = "Chat options")
-            // Screen readers hear "unread" and the latest message in one go
-            .semanticsUnread(r.unread)
-            .padding(start = 6.dp, end = 16.dp),
+            // Screen readers hear "3 unread" and the latest message in one go
+            .semanticsUnread(r)
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Unread dot lives in the left margin, so names stay aligned
-        Box(Modifier.width(16.dp), contentAlignment = Alignment.Center) {
-            androidx.compose.animation.AnimatedVisibility(r.unread, enter = androidx.compose.animation.scaleIn(Motion.popSpec()), exit = androidx.compose.animation.scaleOut()) {
-                Box(Modifier.size(10.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
-            }
-        }
         if (style.showAvatars) {
             Avatar(r.name, r.photo, avatar, group = r.isGroup && r.photo == null, sharedKey = r.key)
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(14.dp))
         }
         Column(Modifier.weight(1f)) {
             Column(Modifier.padding(vertical = vPad)) {
+                // Unread stands out by weight and color; read chats stay calm
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(r.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-                    if (r.meta.muted) Icon(Icons.Default.NotificationsOff, "Muted", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.width(6.dp))
-                    Text(shortTime(r.date), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.outline)
+                    Row(Modifier.weight(1f).padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(r.name, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium,
+                            fontWeight = if (r.unread) FontWeight.Bold else FontWeight.Medium)
+                        if (r.meta.muted) Icon(Icons.Default.NotificationsOff, "Muted", Modifier.padding(start = 6.dp).size(14.dp), tint = quiet)
+                        if (r.meta.pinned) Icon(Icons.Default.PushPin, "Pinned", Modifier.padding(start = 6.dp).size(14.dp), tint = quiet)
+                    }
+                    Text(shortTime(r.date), style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                        color = if (r.unread) MaterialTheme.colorScheme.primary else quiet, fontWeight = if (r.unread) FontWeight.SemiBold else FontWeight.Normal)
                 }
-                Text(r.snippet, maxLines = if (style.compact) 1 else 2, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 2.dp))
+                Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(InboxData.preview(r), Modifier.weight(1f), maxLines = if (style.compact) 1 else 2, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium, color = if (r.unread) MaterialTheme.colorScheme.onSurface else quiet)
+                    UnreadBadge(r, Modifier.padding(start = 10.dp))
+                }
             }
             androidx.compose.material3.HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
         }
@@ -741,5 +788,5 @@ fun ScheduledScreen() {
 private fun Modifier.androidx_selectable(selected: Boolean, onClick: () -> Unit): Modifier =
     this.then(Modifier.selectable(selected = selected, role = androidx.compose.ui.semantics.Role.Tab, onClick = onClick))
 
-private fun Modifier.semanticsUnread(unread: Boolean): Modifier =
-    if (!unread) this else this.then(Modifier.semantics { stateDescription = "Unread" })
+private fun Modifier.semanticsUnread(r: ConvRow): Modifier =
+    if (!r.unread) this else this.then(Modifier.semantics { stateDescription = if (r.unreadCount > 1) "${r.unreadCount} unread" else "Unread" })

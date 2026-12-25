@@ -154,6 +154,21 @@ class SmsRepo(private val ctx: Context) {
         return out
     }
 
+    /** Received messages newer than each thread's "read up to" time (text and date), for unread counts. */
+    suspend fun unreadSince(readUpTo: Map<Long, Long>): Map<Long, List<Pair<String, Long>>> = withContext(Dispatchers.IO) {
+        val threads = readUpTo.filterKeys { it > 0 }
+        val since = threads.values.minOrNull() ?: return@withContext emptyMap()
+        val texts = runCatching {
+            cr.query(Telephony.Sms.CONTENT_URI, arrayOf("thread_id", "body", "date"), "type = 1 AND date > ?", arrayOf(since.toString()), "date DESC")
+                .rows(3000) { Triple(it.long("thread_id"), it.str("body"), it.long("date")) }
+        }.getOrDefault(emptyList())
+        val pictures = runCatching {
+            cr.query(Telephony.Mms.CONTENT_URI, arrayOf("thread_id", "date"), "msg_box = 1 AND date > ?", arrayOf((since / 1000).toString()), null)
+                .rows(1000) { Triple(it.long("thread_id"), "", it.long("date") * 1000) }
+        }.getOrDefault(emptyList())
+        (texts + pictures).filter { (t, _, d) -> d > (threads[t] ?: Long.MAX_VALUE) }.groupBy({ it.first }, { it.second to it.third })
+    }
+
     /**
      * Newest [limit] messages of a thread. Fast path: one query for SMS, one for MMS, ONE query for
      * all MMS parts together, and sender lookups only for group picture messages.

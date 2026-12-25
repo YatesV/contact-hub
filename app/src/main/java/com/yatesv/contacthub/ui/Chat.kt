@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -54,6 +55,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PermMedia
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.SimCard
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -258,6 +260,7 @@ fun ChatScreen(key: String, onBack: () -> Unit = { Nav.back() }) {
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     var typing by remember { mutableStateOf(false) }
+    val tray = rememberTrayState()
     val starred by dao.starredFlow().collectAsState(emptyList())
     val addresses = Sender.addressesOf(key)
     /** Every person in this chat is a saved contact (link previews load automatically) */
@@ -394,7 +397,11 @@ fun ChatScreen(key: String, onBack: () -> Unit = { Nav.back() }) {
     }
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snack) },
+        // Above the text box and the keyboard, not behind them
+        snackbarHost = { SnackbarHost(snack, Modifier.imePadding().navigationBarsPadding().padding(bottom = 52.dp)) },
+        // The bottom edge (navigation bar, keyboard, + tray) is handled under the text box, so it isn't counted twice
+        contentWindowInsets = androidx.compose.material3.ScaffoldDefaults.contentWindowInsets
+            .only(androidx.compose.foundation.layout.WindowInsetsSides.Horizontal + androidx.compose.foundation.layout.WindowInsetsSides.Top),
         topBar = {
             CenterAlignedTopAppBar(
                 expandedHeight = 76.dp,
@@ -517,6 +524,7 @@ fun ChatScreen(key: String, onBack: () -> Unit = { Nav.back() }) {
                     scope.launch { kotlinx.coroutines.delay(60); runCatching { listState.animateScrollToItem(0) } }
                 }
                 PinnedBar(key) { p -> scrollTo(p.msgKey) }
+                LaunchedEffect(searching, picked.isNotEmpty()) { if (searching || picked.isNotEmpty()) tray.close() }
                 if (searching) ChatSearch(msgs, onOpen = { m -> searching = false; scrollTo(m.key) }, onClose = { searching = false })
                 LaunchedEffect(data) {
                     if (data != null && !initialDone) { seen.addAll(real.map { it.key }); initialDone = true }
@@ -648,34 +656,9 @@ fun ChatScreen(key: String, onBack: () -> Unit = { Nav.back() }) {
                 replyTo?.let { r -> ReplyBar(r, if (r.outgoing) "yourself" else if (isGroup) Hub.contacts.cached(r.sender)?.name?.substringBefore(' ') ?: Phone.pretty(r.sender) else name.substringBefore(' ')) { replyTo = null } }
                 if (text.isEmpty() && replyTo == null) SmartReplyRow(key, real) { r -> text = r; runCatching { focus.requestFocus() } }
                 Surface(color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.97f)) {
-                    var plus by remember { mutableStateOf(false) }
-                    Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.Bottom) {
-                        Box {
-                            IconButton({ plus = true }, Modifier.padding(bottom = 2.dp).size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
-                                Icon(Icons.Default.Add, "Photos and more", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            DropdownMenu(plus, { plus = false }) {
-                                DropdownMenuItem({ Text("Photos") }, { plus = false; pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
-                                    leadingIcon = { Icon(Icons.Default.AddPhotoAlternate, null) })
-                                DropdownMenuItem({ Text("Camera") }, { plus = false
-                                    runCatching { val u = OutFiles.uri(ctx, OutFiles.new(ctx, "cam", "jpg")); cameraUri = u; takePhoto.launch(u) }.onFailure { scope.launch { snack.showSnackbar("Couldn't open the camera") } } },
-                                    leadingIcon = { Icon(Icons.Default.PhotoCamera, null) })
-                                DropdownMenuItem({ Text("Record video") }, { plus = false
-                                    runCatching { val u = OutFiles.uri(ctx, OutFiles.new(ctx, "vid", "mp4")); cameraUri = u; takeVideo.launch(u) }.onFailure { scope.launch { snack.showSnackbar("Couldn't open the camera") } } },
-                                    leadingIcon = { Icon(Icons.Default.Videocam, null) })
-                                DropdownMenuItem({ Text("GIF") }, { plus = false; showGifs = true }, leadingIcon = { Icon(Icons.Default.Gif, null) })
-                                DropdownMenuItem({ Text("My location") }, { plus = false
-                                    if (ctx.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
-                                        ctx.checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED) sendLocation()
-                                    else locPerm.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)) },
-                                    leadingIcon = { Icon(Icons.Default.Place, null) })
-                                DropdownMenuItem({ Text("Contact") }, { plus = false; runCatching { pickContact.launch(null) } }, leadingIcon = { Icon(Icons.Default.Person, null) })
-                                DropdownMenuItem({ Text("Schedule message") }, { plus = false; scheduleFiles = emptyList(); if (text.isNotBlank()) scheduling = true else scope.launch { snack.showSnackbar("Type a message first, then schedule it") } },
-                                    leadingIcon = { Icon(Icons.Default.Schedule, null) })
-                                DropdownMenuItem({ Text("Schedule photos") }, { plus = false; pickScheduled.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
-                                    leadingIcon = { Icon(Icons.Default.Schedule, null) })
-                            }
-                        }
+                    Column {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.Bottom) {
+                        TrayButton(tray) { typing = false }
                         Spacer(Modifier.width(8.dp))
                         // Pill-shaped text box with the send arrow inside it
                         Row(Modifier.weight(1f).clip(RoundedCornerShape(20.dp))
@@ -685,7 +668,7 @@ fun ChatScreen(key: String, onBack: () -> Unit = { Nav.back() }) {
                             androidx.compose.foundation.text.BasicTextField(
                                 state = field,
                                 modifier = Modifier.weight(1f).padding(start = 14.dp, end = 6.dp, top = 9.dp, bottom = 9.dp)
-                                    .focusRequester(focus).onFocusChanged { if (it.isFocused) typing = true }
+                                    .focusRequester(focus).onFocusChanged { if (it.isFocused) { typing = true; tray.keyboardComing() } }
                                     // GIFs, stickers and images sent from the keyboard (Gboard, Samsung Keyboard)
                                     .contentReceiver { content ->
                                         val uris = keyboardMedia(ctx, content)
@@ -718,6 +701,32 @@ fun ChatScreen(key: String, onBack: () -> Unit = { Nav.back() }) {
                                 }
                             }
                         }
+                    }
+                    fun item(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, color: Long, run: () -> Unit) =
+                        TrayItem(label, icon, Color(color)) { tray.close(); run() }
+                    ChatTray(tray, listOf(
+                        item("Photos", Icons.Default.AddPhotoAlternate, 0xFF2F7CF6) { pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
+                        item("Camera", Icons.Default.PhotoCamera, 0xFF5B6472) {
+                            runCatching { val u = OutFiles.uri(ctx, OutFiles.new(ctx, "cam", "jpg")); cameraUri = u; takePhoto.launch(u) }
+                                .onFailure { scope.launch { snack.showSnackbar("Couldn't open the camera") } }
+                        },
+                        item("Video", Icons.Default.Videocam, 0xFFE5484D) {
+                            runCatching { val u = OutFiles.uri(ctx, OutFiles.new(ctx, "vid", "mp4")); cameraUri = u; takeVideo.launch(u) }
+                                .onFailure { scope.launch { snack.showSnackbar("Couldn't open the camera") } }
+                        },
+                        item("GIF", Icons.Default.Gif, 0xFF7C5CFC) { showGifs = true },
+                        item("Location", Icons.Default.Place, 0xFF1E8E3E) {
+                            if (ctx.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
+                                ctx.checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED) sendLocation()
+                            else locPerm.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
+                        },
+                        item("Contact", Icons.Default.Person, 0xFF0E8A9C) { runCatching { pickContact.launch(null) } },
+                        item("Send later", Icons.Default.Schedule, 0xFFC2620A) {
+                            scheduleFiles = emptyList()
+                            if (text.isNotBlank()) scheduling = true else scope.launch { snack.showSnackbar("Type a message first, then schedule it") }
+                        },
+                        item("Photos later", Icons.Default.PermMedia, 0xFFC0387A) { pickScheduled.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
+                    ))
                     }
                 }
             }

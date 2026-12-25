@@ -3,6 +3,23 @@
   "updates": [
     {
       "build": "next",
+      "date": "2026-12-25T02:00",
+      "title": "New inbox, chat tray, contact page & call screen",
+      "notes": [
+        "Inbox: unread chats show how many messages are waiting, your own last message says \"You:\", and swiping a chat shows a color and icon for what it does",
+        "Hold a chat to lift it up with its last few messages, with Pin, Mark as read, Mute, Snooze and Archive underneath. Folder, Hide and Block are under More",
+        "Chat: + opens a tray of big icons where the keyboard goes. Tap + again, swipe it down or go back to close it",
+        "Contact page: the useful things come first, empty sections are one slim row you tap to fill in, and the name moves into the top bar as you scroll. Photos open inside Orbit",
+        "Incoming calls: swipe the green button up to answer or down to decline, so a pocket can't answer by accident. With TalkBack on you still get two buttons",
+        "During a call: round buttons that fill in when they're on, and the answer button turns into End",
+        "Contacts: letter headings that stay at the top, and an A-Z strip on the right you can drag",
+        "Fixed: pinning more than 9 chats hid the extra ones",
+        "Fixed: the End button could get squeezed off the screen while the in-call keypad was open",
+        "Fixed: extra empty space under the text box in chats"
+      ]
+    },
+    {
+      "build": 54,
       "date": "2026-12-25T00:00",
       "title": "Fix: going back",
       "notes": [

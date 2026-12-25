@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Chat
@@ -318,6 +319,7 @@ fun AppRoot() {
     }
     }
     effect?.let { e -> EffectOverlay(e) { Effects.current.value = null } }
+    ConvMenuOverlay()
     MediaViewerOverlay()
 }
 
@@ -382,7 +384,7 @@ private fun Tabs() {
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0),
     ) { pad ->
         val order = listOf("messages", "contacts", "phone", "settings")
-        AnimatedContent(Nav.tab, Modifier.fillMaxSize().padding(pad), label = "tabs", transitionSpec = {
+        AnimatedContent(Nav.tab, Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad), label = "tabs", transitionSpec = {
             // Slide a little in the direction of the tab you picked, with a cross-fade
             val dir = if (order.indexOf(targetState) > order.indexOf(initialState)) 1 else -1
             if (!Motion.enabled()) fadeIn(snap()) togetherWith fadeOut(snap())

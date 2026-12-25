@@ -6,6 +6,7 @@ import android.provider.CallLog
 import android.provider.ContactsContract
 import android.telecom.TelecomManager
 import android.telecom.VideoProfile
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -38,7 +39,12 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Battery4Bar
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.AlternateEmail
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Cake
+import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Directions
 import androidx.compose.material.icons.filled.Edit
@@ -74,12 +80,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -102,13 +113,14 @@ import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun ContactsScreen() {
     val ctx = LocalContext.current
     var list by remember { mutableStateOf<List<ContactInfo>?>(null) }
     var q by remember { mutableStateOf("") }
     val version by Hub.version.collectAsState()
+    val scope = rememberCoroutineScope()
     LaunchedEffect(version) { list = Hub.contacts.all().distinctBy { it.id } }
     var groupFilter by remember { mutableStateOf("") }
     var manageGroups by remember { mutableStateOf(false) }
@@ -153,8 +165,15 @@ fun ContactsScreen() {
             GroupChips(groupFilter, { groupFilter = it }) { manageGroups = true }
             if (manageGroups) GroupsDialog(list.orEmpty()) { manageGroups = false }
             val sp = rememberSpeedScroll(Hub.settings.flow.collectAsState().value.scrollSpeed)
-            LazyColumn(Modifier.fillMaxSize().then(sp.modifier), state = sp.state, userScrollEnabled = sp.native) {
-                if (q.isBlank() && groupFilter.isBlank()) item { FriendSyncCard() }
+            val sections = remember(shown) { AlphaIndex.sections(shown) { it.name } }
+            // Rows above the letters: the friend card, and the favorites strip with its two titles
+            val above = (if (q.isBlank() && groupFilter.isBlank()) 1 else 0) + (if (favorites.isNotEmpty() && q.isBlank() && groupFilter.isBlank()) 3 else 0)
+            val starts = remember(sections, above) { AlphaIndex.starts(sections, above) }
+            val slider = q.isBlank() && sections.size > 2 && shown.size > 15
+            Box {
+            LazyColumn(Modifier.fillMaxSize().then(sp.modifier), state = sp.state, userScrollEnabled = sp.native,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 88.dp)) {
+                if (q.isBlank() && groupFilter.isBlank()) item { Box(Modifier.padding(end = if (slider) 20.dp else 0.dp)) { FriendSyncCard() } }
                 if (favorites.isNotEmpty() && q.isBlank() && groupFilter.isBlank()) {
                     item { SectionTitle("Favorites") }
                     item {
@@ -170,9 +189,15 @@ fun ContactsScreen() {
                     item { SectionTitle("All contacts") }
                 }
                 val stripKeys = if (favorites.isNotEmpty() && q.isBlank() && groupFilter.isBlank()) favorites.map { Phone.convKey(listOf(it.number)) }.toSet() else emptySet()
-                items(shown, key = { it.id }) { c ->
+                sections.forEach { (letter, people) ->
+                stickyHeader(key = "letter:$letter") {
+                    Text(letter.toString(), Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(horizontal = 20.dp, vertical = 5.dp)
+                        .semantics { heading() }, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                }
+                items(people, key = { it.id }) { c ->
                     val avatarKey = Phone.convKey(listOf(c.number)).takeIf { it !in stripKeys }
-                    Row(listItemMotion().fillMaxWidth().clickable { Nav.go(Screen.Contact(c.number)) }.padding(horizontal = 16.dp, vertical = 10.dp),
+                    Row(listItemMotion().fillMaxWidth().clickable { Nav.go(Screen.Contact(c.number)) }
+                        .padding(start = 16.dp, end = if (slider) 34.dp else 16.dp, top = 10.dp, bottom = 10.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Avatar(c.name, c.photo, 44.dp, sharedKey = avatarKey)
                         Spacer(Modifier.width(14.dp))
@@ -184,6 +209,12 @@ fun ContactsScreen() {
                         if (c.starred) Icon(Icons.Default.Star, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                     }
                 }
+                }
+            }
+            // Stops above the + button
+            if (slider) AlphaSlider(sections.map { it.first }, Modifier.align(Alignment.CenterEnd).padding(bottom = 84.dp)) { i ->
+                scope.launch { sp.state.scrollToItem(starts[i]) }
+            }
             }
         }
     }
@@ -211,6 +242,8 @@ fun ContactScreen(number: String) {
     var linkL360 by remember { mutableStateOf(false) }
     var blocked by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
+    /** Everything has been read once: until then sections don't claim to be empty */
+    var loaded by remember(number) { mutableStateOf(false) }
 
     LaunchedEffect(number) {
         blocked = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Hub.contacts.isBlocked(number) }
@@ -224,6 +257,7 @@ fun ContactScreen(number: String) {
         val now = System.currentTimeMillis()
         msgCount = count + dao.local(Phone.convKey(listOf(number))).size
         streak = Stats.streak(days, (now + tz.getOffset(now)) / 86_400_000L)
+        loaded = true
         // Fresh Life360 info when the page opens
         if (settings.l360Token.isNotBlank() && settings.l360Enabled && now - Hub.l360.lastSync > 60_000) {
             refreshing = true; Hub.l360.refresh(settings.l360Token); refreshing = false
@@ -233,8 +267,26 @@ fun ContactScreen(number: String) {
 
     val member = members.let { Hub.l360.memberFor(number, extra.life360Id) }
 
+    val scroll = rememberScrollState()
+    // The big name has gone under the top bar: show it small up there instead
+    var headerH by remember { androidx.compose.runtime.mutableIntStateOf(Int.MAX_VALUE) }
+    val collapsed by remember { androidx.compose.runtime.derivedStateOf { scroll.value > headerH } }
+    val barColor = MaterialTheme.colorScheme.surfaceContainer
     Scaffold(topBar = {
-        TopAppBar(title = {}, navigationIcon = { IconButton({ Nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+        TopAppBar(title = {
+            androidx.compose.animation.AnimatedVisibility(collapsed,
+                enter = androidx.compose.animation.fadeIn(Motion.spec()) + androidx.compose.animation.slideInVertically(Motion.spec()) { it / 2 },
+                exit = androidx.compose.animation.fadeOut(Motion.spec()) + androidx.compose.animation.slideOutVertically(Motion.spec()) { it / 2 }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(name, contact?.photo, 32.dp)
+                    Text(name, Modifier.padding(start = 10.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+            }
+        }, navigationIcon = { IconButton({ Nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+            // See-through over the header, filling in as the header scrolls away under it
+            modifier = Modifier.drawBehind { drawRect(barColor, alpha = (scroll.value / headerH.toFloat()).coerceIn(0f, 1f)) },
+            colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
             actions = {
                 if (contact != null) IconButton({
                     ctx.startActivity(Intent(Intent.ACTION_EDIT, ContactsContract.Contacts.getLookupUri(contact.id, contact.lookupKey))
@@ -246,21 +298,21 @@ fun ContactScreen(number: String) {
                 }) { Icon(Icons.Default.PersonAdd, "Save contact") }
             })
     }) { pad ->
-        val scroll = rememberScrollState()
-        Column(Modifier.padding(pad).fillMaxSize().verticalScroll(scroll)) {
+        Column(Modifier.padding(bottom = pad.calculateBottomPadding()).fillMaxSize().verticalScroll(scroll)) {
             // Header: soft tinted backdrop from their photo/color, big photo, name, quick actions
             Box(Modifier.fillMaxWidth()) {
                 Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(
                     listOf(memberColor(name).copy(alpha = 0.35f), MaterialTheme.colorScheme.background))))
                 if (contact?.photo != null) AsyncImage(contact.photo, null, Modifier.matchParentSize().blur(40.dp).graphicsLayer { alpha = 0.35f },
                     contentScale = ContentScale.Crop)
-                Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.fillMaxWidth().padding(top = pad.calculateTopPadding() + 8.dp, bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     // Photo shrinks and fades a little as you scroll down
                     val shrink = (scroll.value / 600f).coerceIn(0f, 0.35f)
                     Avatar(name, contact?.photo, 112.dp, sharedKey = Phone.convKey(listOf(number)),
                         modifier = Modifier.graphicsLayer { scaleX = 1f - shrink; scaleY = 1f - shrink; alpha = 1f - shrink; translationY = scroll.value * 0.3f })
                     Spacer(Modifier.height(12.dp))
-                    Text(name, style = MaterialTheme.typography.headlineMedium)
+                    Text(name, Modifier.padding(horizontal = 24.dp).onGloballyPositioned { headerH = (it.positionInParent().y + it.size.height).toInt() },
+                        style = MaterialTheme.typography.headlineMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     if (name != Phone.pretty(number)) Text(Phone.pretty(number), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (member != null && member.place.isNotBlank()) Text("📍 ${member.place}", style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp))
@@ -278,97 +330,108 @@ fun ContactScreen(number: String) {
                 }
             }
 
-            // Socials
-            SectionTitle("Socials")
-            HubCard {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    SocialButton(Social.INSTAGRAM, extra.instagram) { Nav.go(Screen.SocialSearch(number, Social.INSTAGRAM)) }
-                    SocialButton(Social.SNAPCHAT, extra.snapchat) { Nav.go(Screen.SocialSearch(number, Social.SNAPCHAT)) }
-                    SocialButton(Social.TIKTOK, extra.tiktok) { Nav.go(Screen.SocialSearch(number, Social.TIKTOK)) }
+            // Useful things first. A section with nothing in it is one slim row you can tap to fill in.
+            Column(Modifier.animateContentSize(Motion.spec())) {
+                // ---- Location
+                val onMap = member?.lat != null && member.lng != null
+                val signedIn = settings.l360Token.isNotBlank()
+                if (onMap) {
+                    SectionTitle("Location")
+                    HubCard {
+                        Life360Card(member!!, refreshing,
+                            onOpen = {
+                                val i = ctx.packageManager.getLaunchIntentForPackage("com.life360.android.safetymapd")
+                                    ?: Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.life360.android.safetymapd"))
+                                ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            },
+                            onRefresh = {
+                                scope.launch {
+                                    refreshing = true
+                                    member?.let { Hub.l360.requestUpdate(settings.l360Token, it) }
+                                    Hub.l360.refresh(settings.l360Token)
+                                    refreshing = false
+                                }
+                            },
+                            onLink = { linkL360 = true },
+                        )
+                    }
+                    // Today's Life360 trail
+                    TrailCard(member.id)
+                } else {
+                    SlimSection(Icons.Default.LocationOn, "Location", when {
+                        !signedIn -> "Set up Life360"
+                        member != null -> "Not sharing right now"
+                        else -> "Link a Life360 member"
+                    }, action = member == null) { if (signedIn) linkL360 = true else Nav.go(Screen.SettingsPage("life360")) }
+                    // Where they'd been today before they stopped sharing
+                    member?.let { TrailCard(it.id) }
                 }
-                if (extra.instagram.isBlank() && extra.snapchat.isBlank() && extra.tiktok.isBlank())
-                    Text("Tap an app to search for $name and link their profile.", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
-                Row(Modifier.align(Alignment.End)) {
-                    TextButton({ Nav.go(Screen.SocialSearch(number, Social.INSTAGRAM)) }) { Text("Search") }
-                    TextButton({ editSocials = true }) { Text("Type or paste") }
-                }
-            }
 
-            // Life360
-            SectionTitle("Location")
-            HubCard {
-                Life360Card(member, settings.l360Token.isNotBlank(), refreshing,
-                    onOpen = {
-                        val i = ctx.packageManager.getLaunchIntentForPackage("com.life360.android.safetymapd")
-                            ?: Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.life360.android.safetymapd"))
-                        ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    },
-                    onRefresh = {
-                        scope.launch {
-                            refreshing = true
-                            member?.let { Hub.l360.requestUpdate(settings.l360Token, it) }
-                            Hub.l360.refresh(settings.l360Token)
-                            refreshing = false
+                // ---- Photos
+                if (media.isNotEmpty()) PhotosSection(media.map { it.second })
+                else SlimSection(Icons.Default.PhotoLibrary, "Photos & videos", if (loaded) "None yet" else "")
+
+                // ---- Socials
+                val anySocial = extra.instagram.isNotBlank() || extra.snapchat.isNotBlank() || extra.tiktok.isNotBlank()
+                var addSocial by remember { mutableStateOf(false) }
+                if (anySocial || addSocial) {
+                    SectionTitle("Socials")
+                    HubCard {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                            SocialButton(Social.INSTAGRAM, extra.instagram) { Nav.go(Screen.SocialSearch(number, Social.INSTAGRAM)) }
+                            SocialButton(Social.SNAPCHAT, extra.snapchat) { Nav.go(Screen.SocialSearch(number, Social.SNAPCHAT)) }
+                            SocialButton(Social.TIKTOK, extra.tiktok) { Nav.go(Screen.SocialSearch(number, Social.TIKTOK)) }
                         }
-                    },
-                    onLink = { linkL360 = true },
-                    onSetup = { Nav.go(Screen.SettingsPage("life360")) },
-                )
-            }
+                        if (!anySocial) Text("Tap an app to search for $name and link their profile.", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextButton({ Nav.go(Screen.SocialSearch(number, Social.INSTAGRAM)) }) { Text("Search") }
+                            TextButton({ editSocials = true }) { Text("Type or paste") }
+                        }
+                    }
+                } else SlimSection(Icons.Default.AlternateEmail, "Socials", "Add", action = true) { addSocial = true }
 
-            // Today's Life360 trail
-            if (member != null) TrailCard(member.id)
+                // ---- Calls
+                if (calls.isNotEmpty()) {
+                    var allCalls by remember { mutableStateOf(false) }
+                    SectionTitle("Recent calls")
+                    HubCard {
+                        calls.take(if (allCalls) 25 else 3).forEach { CallRow(it, showName = false) }
+                        if (calls.size > 3) TextButton({ allCalls = !allCalls }) { Text(if (allCalls) "Show less" else "Show more") }
+                    }
+                } else SlimSection(Icons.Default.Call, "Recent calls", if (loaded) "None yet" else "")
+                com.yatesv.contacthub.phone.CallRecordingsList(number)
 
-            // Stats
-            SectionTitle("Stats")
-            HubCard {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    Stat("$msgCount", "messages")
-                    Stat("$streak 🔥", "day streak")
-                    Stat("${calls.size}", "calls")
-                    Stat(talkTime(calls.sumOf { it.duration }), "talk time")
-                }
-            }
+                // ---- Stats
+                if (msgCount > 0 || calls.isNotEmpty()) {
+                    SectionTitle("Stats")
+                    HubCard {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                            Stat("%,d".format(msgCount), "messages")
+                            Stat("$streak 🔥", "day streak")
+                            Stat("${calls.size}", "calls")
+                            Stat(talkTime(calls.sumOf { it.duration }), "talk time")
+                        }
+                    }
+                    if (msgCount > 0) RelationshipCard(number)
+                } else SlimSection(Icons.Default.BarChart, "Stats", if (loaded) "Nothing yet" else "")
 
-            SectionTitle("Your history")
-            RelationshipCard(number)
-            NudgeRow(number)
-
-            // Birthday + notes
-            SectionTitle("Birthday & notes")
-            HubCard {
+                // ---- Notes, birthday
+                if (extra.notes.isNotBlank()) {
+                    SectionTitle("Notes")
+                    HubCard { Text(extra.notes, Modifier.fillMaxWidth().clickable(onClickLabel = "Edit notes") { editNotes = true }) }
+                } else SlimSection(Icons.Default.EditNote, "Notes", "Add a note", action = true) { editNotes = true }
                 val bday = extra.birthday.ifBlank { birthday.orEmpty() }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Cake, null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(10.dp))
-                    Text(if (bday.isBlank()) "No birthday saved" else birthdayText(bday))
+                SlimSection(Icons.Default.Cake, "Birthday", if (bday.isBlank()) "Add" else birthdayText(bday), action = bday.isBlank()) { editNotes = true }
+                CallNotesSection(number)
+
+                // ---- Settings for this person
+                SectionTitle("Options")
+                NudgeRow(number)
+                SwitchRow("Priority contact", "Their messages come through Do Not Disturb and show on the widget", extra.priority, Icons.Default.Star) { save(extra.copy(priority = it)) }
+                SwitchRow("Block", if (blocked) "Blocked calls and texts" else "Block calls and texts from this number", blocked, Icons.Default.Block) {
+                    if (Hub.contacts.setBlocked(number, it)) blocked = it else Hub.banner.value = "Make Orbit your default phone app to block numbers."
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(extra.notes.ifBlank { "No notes yet. Only you can see these." }, color = if (extra.notes.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
-                TextButton({ editNotes = true }, Modifier.align(Alignment.End)) { Text("Edit") }
-            }
-
-            CallNotesSection(number)
-
-            // Recent calls
-            if (calls.isNotEmpty()) {
-                SectionTitle("Recent calls")
-                HubCard { calls.take(5).forEach { CallRow(it, showName = false) } }
-            }
-
-            // Media
-            SectionTitle("Shared photos & videos")
-            if (media.isEmpty()) Text("Nothing shared yet", Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            else MediaGrid(media.map { it.second })
-
-            com.yatesv.contacthub.phone.CallRecordingsList(number)
-
-            // Settings for this person
-            SectionTitle("Options")
-            SwitchRow("Priority contact", "Their messages come through Do Not Disturb and show on the widget", extra.priority, Icons.Default.Star) { save(extra.copy(priority = it)) }
-            SwitchRow("Block", if (blocked) "Blocked calls and texts" else "Block calls and texts from this number", blocked, Icons.Default.Block) {
-                if (Hub.contacts.setBlocked(number, it)) blocked = it else Hub.banner.value = "Make Orbit your default phone app to block numbers."
             }
             Spacer(Modifier.height(40.dp))
         }
@@ -427,8 +490,8 @@ private fun SocialButton(s: Social, stored: String, onAdd: () -> Unit) {
 }
 
 @Composable
-private fun Life360Card(m: L360Member?, signedIn: Boolean, refreshing: Boolean, onOpen: () -> Unit, onRefresh: () -> Unit, onLink: () -> Unit, onSetup: () -> Unit) {
-    if (m?.lat != null && m.lng != null) {
+private fun Life360Card(m: L360Member, refreshing: Boolean, onOpen: () -> Unit, onRefresh: () -> Unit, onLink: () -> Unit) {
+    if (m.lat != null && m.lng != null) {
         val mockSt by com.yatesv.contacthub.engine.MockStore.state.collectAsState()
         val mockHere = mockSt.here.takeIf { mockSt.active }
         val mapRef = remember { arrayOfNulls<MapView>(1) }
@@ -483,19 +546,11 @@ private fun Life360Card(m: L360Member?, signedIn: Boolean, refreshing: Boolean, 
                 Text("$it%", style = MaterialTheme.typography.bodyMedium)
             }
         }
-    } else if (signedIn && m != null) {
-        Text("${m.firstName} isn't sharing their location right now.")
-    } else if (signedIn) {
-        Text("No Life360 member matches this number.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-    } else {
-        Text("Sign in to Life360 to see their location here.", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onOpen) { Text("Open Life360") }
-        if (signedIn) {
-            IconButton(onRefresh, enabled = !refreshing) { Icon(Icons.Default.Refresh, "Refresh") }
-            TextButton(onLink) { Text("Link") }
-        } else TextButton(onSetup) { Text("Set up") }
+        IconButton(onRefresh, enabled = !refreshing) { Icon(Icons.Default.Refresh, "Refresh") }
+        TextButton(onLink) { Text("Link") }
     }
 }
 
@@ -539,22 +594,30 @@ fun CallRow(c: CallEntry, showName: Boolean = true, onClick: (() -> Unit)? = nul
 fun Modifier.combinedClickableSafe(onClick: () -> Unit, onLong: (() -> Unit)?) =
     this.then(Modifier.combinedClickable(onClick = onClick, onLongClick = onLong))
 
+/** A strip of the newest photos; "See all" opens the grid in place. Tapping one opens Orbit's own viewer. */
 @Composable
-private fun MediaGrid(items: List<Attachment>) {
-    val ctx = LocalContext.current
+private fun PhotosSection(items: List<Attachment>) {
+    var all by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.Bottom) {
+        SectionTitle("Photos & videos", Modifier.weight(1f))
+        if (items.size > 4) TextButton({ all = !all }) { Text(if (all) "Show less" else "See all ${items.size}") }
+    }
+    val perRow = if (all) 3 else 4
     Column(Modifier.padding(horizontal = 12.dp)) {
-        items.take(30).chunked(3).forEach { row ->
+        items.take(if (all) 60 else 4).chunked(perRow).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(bottom = 4.dp)) {
                 row.forEach { a ->
-                    AsyncImage(a.uri, null, Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .clickable { ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(a.uri, a.mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)) },
-                        contentScale = ContentScale.Crop)
+                    Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .mediaBounds(a.uri).clickable(onClickLabel = "Open") { MediaViewer.gallery = items.asReversed(); MediaViewer.show(a) }) {
+                        AsyncImage(a.uri, "Photo", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        if (a.mime.startsWith("video")) Icon(Icons.Default.PlayCircle, "Video", Modifier.align(Alignment.Center).size(28.dp), tint = Color.White)
+                    }
                 }
-                repeat(3 - row.size) { Box(Modifier.weight(1f)) }
+                repeat(perRow - row.size) { Box(Modifier.weight(1f)) }
             }
         }
-        if (items.size > 30) Text("+${items.size - 30} more", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (all && items.size > 60) Text("+${items.size - 60} more in the chat", Modifier.padding(4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall)
     }
 }
 

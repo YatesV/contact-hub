@@ -9,6 +9,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -29,6 +37,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -43,6 +54,7 @@ import androidx.compose.material.icons.automirrored.filled.Message
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AddIcCall
 import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Cast
@@ -83,6 +95,9 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -99,6 +114,7 @@ import com.yatesv.contacthub.data.Phone
 import com.yatesv.contacthub.ui.Avatar
 import com.yatesv.contacthub.ui.Haptics
 import com.yatesv.contacthub.ui.HubTheme
+import com.yatesv.contacthub.ui.Motion
 import kotlinx.coroutines.delay
 
 /** The in-call screen. */
@@ -116,13 +132,12 @@ class CallActivity : ComponentActivity() {
     }
 }
 
-private val Red = Color(0xFFE5484D)
-private val Green = Color(0xFF30A46C)
 private val Glass = Color.White.copy(alpha = 0.12f)
+private enum class Panel { RINGING, CONTROLS, KEYPAD, ENDED }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CallScreen(c: CallUi) {
+internal fun CallScreen(c: CallUi) {
     val ctx = LocalContext.current
     val view = androidx.compose.ui.platform.LocalView.current
     val contact = Hub.contacts.cached(c.number)
@@ -144,6 +159,11 @@ private fun CallScreen(c: CallUi) {
     val wallpaper = Hub.settings.value.wallpaper
     val ringing = c.state == Call.STATE_RINGING
     val dialing = c.state == Call.STATE_DIALING || c.state == Call.STATE_CONNECTING
+    val ended = c.state == Call.STATE_DISCONNECTING || c.state == Call.STATE_DISCONNECTED
+    val swipe = rememberAnswerSwipe()
+    // With TalkBack on, dragging means something else: show two plain buttons
+    val plainAnswer = remember { ctx.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled == true }
+    LaunchedEffect(ringing || ended) { if (ringing || ended) keypad = false }
 
     val spam = remember(c.number) {
         com.yatesv.contacthub.data.Spam.reason(c.number, contact != null, Hub.orbit.isReportedSpam(c.number), c.verificationFailed,
@@ -210,7 +230,9 @@ private fun CallScreen(c: CallUi) {
             Spacer(Modifier.weight(0.6f))
 
             // ---- Who
-            Box(contentAlignment = Alignment.Center) {
+            // The photo steps aside for the keypad so everything still fits
+            AnimatedVisibility(!keypad, enter = expandVertically(Motion.spec()) + scaleIn(Motion.spec()) + fadeIn(), exit = shrinkVertically(Motion.spec()) + scaleOut(Motion.spec()) + fadeOut()) {
+            Box(Modifier.padding(bottom = 20.dp), contentAlignment = Alignment.Center) {
                 if (ringing || dialing) PulseRings(if (ringing) Green else accent)
                 if (conference) Avatar("+${c.participants.size}", null, 128.dp, group = true)
                 else Box(Modifier.size(132.dp).clip(CircleShape).border(2.dp, Color.White.copy(alpha = 0.25f), CircleShape)) {
@@ -218,7 +240,7 @@ private fun CallScreen(c: CallUi) {
                     else Avatar(name, null, 132.dp)
                 }
             }
-            Spacer(Modifier.height(20.dp))
+            }
             if (spam != null && !c.outgoing) {
                 Chip(Red.copy(alpha = 0.85f)) { Text("⚠ Possible spam · $spam", color = Color.White, fontSize = 13.sp) }
                 Spacer(Modifier.height(10.dp))
@@ -226,14 +248,14 @@ private fun CallScreen(c: CallUi) {
             Text(name, color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (conference) {
                 Spacer(Modifier.height(8.dp))
-                c.participants.forEach { p ->
+                Column(Modifier.heightIn(max = 104.dp).verticalScroll(rememberScrollState())) { c.participants.forEach { p ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(Hub.contacts.cached(p)?.name ?: Phone.pretty(p), color = Color.White.copy(alpha = 0.8f))
                         androidx.compose.material3.IconButton({ CallManager.dropFromConference(p) }, Modifier.size(32.dp)) {
                             Icon(Icons.Default.Close, "Hang up on this person", tint = Color.White.copy(alpha = 0.6f), modifier = Modifier.size(16.dp))
                         }
                     }
-                }
+                } }
             } else if (contact != null) Text(Phone.pretty(c.number), color = Color.White.copy(alpha = 0.65f), fontSize = 15.sp)
             Spacer(Modifier.height(6.dp))
             val status = when (c.state) {
@@ -267,28 +289,44 @@ private fun CallScreen(c: CallUi) {
 
             Spacer(Modifier.weight(1f))
 
-            if (ringing) {
-                // ---- Incoming
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    if (contact == null && !reported) SmallAction(Icons.Default.Close, "Spam & block") {
-                        reported = true; Hub.orbit.setSpam(c.number, true); Hub.contacts.setBlocked(c.number, true); CallManager.hangup()
+            // ---- Bottom panel. Each one leaves room for the call button, which floats on top so it can glide between them.
+            val panel = when { ringing -> Panel.RINGING; ended -> Panel.ENDED; keypad -> Panel.KEYPAD; else -> Panel.CONTROLS }
+            AnimatedContent(panel, transitionSpec = {
+                (fadeIn(Motion.spec()) + slideInVertically(Motion.spec()) { it / 8 }) togetherWith fadeOut(tween(120)) using SizeTransform(clip = false)
+            }, contentAlignment = Alignment.BottomCenter, label = "panel") { p ->
+                when (p) {
+                    Panel.RINGING -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (plainAnswer) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                                BigButton(Icons.Default.CallEnd, "Decline", Red) { CallManager.hangup() }
+                                BigButton(Icons.Default.Call, if (c.other != null) "Hold & answer" else "Answer", Green) { CallManager.answer() }
+                            }
+                            Spacer(Modifier.height(20.dp))
+                        } else {
+                            SwipeHint(if (c.other != null) "Hold & answer" else "Answer", up = true, swipe, Modifier.height(66.dp))
+                            Spacer(Modifier.height(CallButtonSize))
+                            Box(Modifier.height(RingLift - 72.dp), contentAlignment = Alignment.BottomCenter) { SwipeHint("Decline", up = false, swipe) }
+                            Spacer(Modifier.height(8.dp))
+                        }
+                        Row(Modifier.fillMaxWidth().height(64.dp).graphicsLayer { alpha = (1f - swipe.pos * 3f).coerceIn(0f, 1f) }, horizontalArrangement = Arrangement.SpaceEvenly) {
+                            if (contact == null && !reported) SmallAction(Icons.Default.Block, "Spam & block") {
+                                reported = true; Hub.orbit.setSpam(c.number, true); Hub.contacts.setBlocked(c.number, true); CallManager.hangup()
+                            }
+                            if (c.number.isNotBlank()) SmallAction(Icons.AutoMirrored.Filled.Message, "Text instead") { textInstead = true }
+                        }
                     }
-                    if (c.number.isNotBlank()) SmallAction(Icons.AutoMirrored.Filled.Message, "Text instead") { textInstead = true }
-                }
-                Spacer(Modifier.height(28.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    BigButton(Icons.Default.CallEnd, "Decline", Red) { CallManager.hangup() }
-                    BigButton(Icons.Default.Call, if (c.other != null) "Hold & answer" else "Answer", Green) { CallManager.answer() }
-                }
-            } else {
-                AnimatedContent(keypad, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "pad") { showPad ->
-                    if (showPad) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Panel.KEYPAD -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         var typed by remember { mutableStateOf("") }
                         Text(typed.ifEmpty { " " }, color = Color.White, fontSize = 26.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
                         Spacer(Modifier.height(10.dp))
-                        Keypad { ch -> typed = (typed + ch).takeLast(24); CallManager.dtmf(ch) }
-                        TextButton({ keypad = false }) { Text("Hide keypad", color = Color.White) }
-                    } else Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Keypad(70.dp, 12.dp, glass = true) { ch -> typed = (typed + ch).takeLast(24); CallManager.dtmf(ch) }
+                        Spacer(Modifier.height(20.dp))
+                        // Next to End, so the pad keeps its room
+                        Box(Modifier.fillMaxWidth().height(CallButtonSize), contentAlignment = Alignment.CenterEnd) {
+                            TextButton({ keypad = false }, Modifier.width(100.dp)) { Text("Hide", color = Color.White, fontSize = 16.sp) }
+                        }
+                    }
+                    Panel.CONTROLS -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Control(Icons.Default.MicOff, "Mute", c.muted) { CallManager.setMuted(!c.muted) }
                             Control(Icons.Default.Dialpad, "Keypad", false) { keypad = true }
@@ -313,19 +351,15 @@ private fun CallScreen(c: CallUi) {
                                 else startRecording()
                             }
                         }
+                        Spacer(Modifier.height(12.dp + CallButtonSize))
                     }
-                }
-                Spacer(Modifier.height(28.dp))
-                // ---- End
-                val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                Box(Modifier.width(200.dp).height(64.dp).then(com.yatesv.contacthub.ui.pressScaleModifier(src)).clip(RoundedCornerShape(32.dp)).background(Red)
-                    .clickable(src, androidx.compose.material3.ripple()) { Haptics.confirm(view); CallManager.hangup() },
-                    contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.CallEnd, "End call", tint = Color.White, modifier = Modifier.size(32.dp))
+                    Panel.ENDED -> Spacer(Modifier.fillMaxWidth().height(CallButtonSize))
                 }
             }
             Spacer(Modifier.height(28.dp))
         }
+        if (!(ringing && plainAnswer)) CallButton(ringing, ended, swipe, onAnswer = { CallManager.answer() }, onDecline = { CallManager.hangup() },
+            onEnd = { CallManager.hangup() }, modifier = Modifier.align(Alignment.BottomCenter).systemBarsPadding().padding(bottom = 28.dp))
     }
 
     // ---- Audio picker: phone / speaker / each Bluetooth device / wired
@@ -424,18 +458,22 @@ private fun PulseRings(color: Color) {
     }
 }
 
+/** Round glass button; when it turns on, the color grows out from the middle. */
 @Composable
 private fun Control(icon: ImageVector, label: String, on: Boolean, onColor: Color = Color.White, enabled: Boolean = true, badge: Boolean = false, onClick: () -> Unit) {
     val view = androidx.compose.ui.platform.LocalView.current
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    Column(Modifier.width(92.dp).graphicsLayer { alpha = if (enabled) 1f else 0.35f }, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(72.dp).then(com.yatesv.contacthub.ui.pressScaleModifier(src)).clip(RoundedCornerShape(24.dp))
-            .background(if (on) onColor else Glass)
-            .clickable(src, androidx.compose.material3.ripple(), enabled = enabled) { Haptics.tap(view); onClick() },
+    val fill by animateFloatAsState(if (on) 1f else 0f, Motion.spec(), label = "fill")
+    val shown by animateFloatAsState(if (enabled) 1f else 0.35f, Motion.spec(), label = "enabled")
+    val tint = lerp(Color.White, if (onColor == Color.White) Color.Black else Color.White, fill.coerceIn(0f, 1f))
+    Column(Modifier.width(92.dp).graphicsLayer { alpha = shown }, horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(74.dp).then(com.yatesv.contacthub.ui.pressScaleModifier(src)).clip(CircleShape).background(Glass)
+            .clickable(src, androidx.compose.material3.ripple(), enabled = enabled) { Haptics.tap(view); onClick() }
+            .semantics { if (on) stateDescription = "On" },
             contentAlignment = Alignment.Center) {
-            Icon(icon, label, tint = if (on && onColor == Color.White) Color.Black else Color.White, modifier = Modifier.size(28.dp))
-            if (badge) Text("▾", color = if (on && onColor == Color.White) Color.Black else Color.White, fontSize = 11.sp,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 6.dp))
+            Box(Modifier.matchParentSize().graphicsLayer { scaleX = fill; scaleY = fill; alpha = fill.coerceIn(0f, 1f) }.clip(CircleShape).background(onColor))
+            Icon(icon, label, tint = tint, modifier = Modifier.size(28.dp))
+            if (badge) Text("▾", color = tint, fontSize = 11.sp, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp))
         }
         Text(label, color = Color.White.copy(alpha = 0.9f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
     }
@@ -456,7 +494,7 @@ private fun BigButton(icon: ImageVector, label: String, color: Color, onClick: (
 
 @Composable
 private fun SmallAction(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Column(Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(icon, label, tint = Color.White.copy(alpha = 0.85f))
         Text(label, color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
     }
@@ -494,21 +532,21 @@ private fun AddCallSheet(onCall: (String) -> Unit) {
 
 /** Round dial pad keys with letters under the numbers. */
 @Composable
-fun Keypad(onKey: (Char) -> Unit) {
+fun Keypad(key: androidx.compose.ui.unit.Dp = 76.dp, gap: androidx.compose.ui.unit.Dp = 14.dp, glass: Boolean = false, onKey: (Char) -> Unit) {
     val letters = mapOf('2' to "ABC", '3' to "DEF", '4' to "GHI", '5' to "JKL", '6' to "MNO", '7' to "PQRS", '8' to "TUV", '9' to "WXYZ", '0' to "+")
     val view = androidx.compose.ui.platform.LocalView.current
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(gap)) {
         listOf("123", "456", "789", "*0#").forEach { r ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 r.forEach { ch ->
                     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                     Column(
-                        Modifier.size(76.dp).then(com.yatesv.contacthub.ui.pressScaleModifier(src)).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        Modifier.size(key).then(com.yatesv.contacthub.ui.pressScaleModifier(src)).clip(CircleShape).background(if (glass) Glass else MaterialTheme.colorScheme.surfaceContainerHigh)
                             .clickable(src, androidx.compose.material3.ripple()) { Haptics.tap(view); onKey(ch) },
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                     ) {
-                        Text(ch.toString(), fontSize = 32.sp, color = MaterialTheme.colorScheme.onSurface)
-                        letters[ch]?.let { Text(it, fontSize = 10.sp, letterSpacing = 1.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        Text(ch.toString(), fontSize = 32.sp, lineHeight = 34.sp, color = if (glass) Color.White else MaterialTheme.colorScheme.onSurface)
+                        letters[ch]?.let { Text(it, fontSize = 10.sp, lineHeight = 12.sp, letterSpacing = 1.5.sp, color = if (glass) Color.White.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                 }
             }

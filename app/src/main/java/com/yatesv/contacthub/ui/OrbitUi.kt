@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GraphicEq
@@ -512,9 +513,9 @@ fun CallNotesSection(number: String) {
     val notes = remember(v, number) { Hub.orbit.callNotes(number) }
     var adding by remember { mutableStateOf(com.yatesv.contacthub.engine.CallNotes.pendingFor?.let { Phone.norm(it) == Phone.norm(number) } == true) }
     LaunchedEffect(Unit) { if (adding) com.yatesv.contacthub.engine.CallNotes.pendingFor = null }
-    SectionTitle("Call notes")
-    HubCard {
-        if (notes.isEmpty()) Text("Jot down what you talked about. Orbit offers this after each call.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (notes.isEmpty()) SlimSection(Icons.Default.Call, "Call notes", "Add what you talked about", action = true) { adding = true }
+    else SectionTitle("Call notes")
+    if (notes.isNotEmpty()) HubCard {
         notes.take(10).forEach { n ->
             Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(vertical = 4.dp)) {
                 Column(Modifier.weight(1f)) {

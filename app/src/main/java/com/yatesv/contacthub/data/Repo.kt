@@ -154,6 +154,21 @@ class SmsRepo(private val ctx: Context) {
         return out
     }
 
+    /** When you sent something newer than each thread's "read up to" time from an app other than Orbit. */
+    suspend fun sentElsewhere(readUpTo: Map<Long, Long>, orbit: String): Map<Long, List<Long>> = withContext(Dispatchers.IO) {
+        val threads = readUpTo.filterKeys { it > 0 }
+        val since = threads.values.minOrNull() ?: return@withContext emptyMap()
+        val texts = runCatching {
+            cr.query(Telephony.Sms.CONTENT_URI, arrayOf("thread_id", "date", Telephony.Sms.CREATOR), "type = 2 AND date > ?", arrayOf(since.toString()), "date DESC")
+                .rows(3000) { Triple(it.long("thread_id"), it.long("date"), it.str(Telephony.Sms.CREATOR)) }
+        }.getOrDefault(emptyList())
+        val pictures = runCatching {
+            cr.query(Telephony.Mms.CONTENT_URI, arrayOf("thread_id", "date", Telephony.Mms.CREATOR), "msg_box = 2 AND date > ?", arrayOf((since / 1000).toString()), null)
+                .rows(1000) { Triple(it.long("thread_id"), it.long("date") * 1000, it.str(Telephony.Mms.CREATOR)) }
+        }.getOrDefault(emptyList())
+        (texts + pictures).filter { (t, d, by) -> by != orbit && d > (threads[t] ?: Long.MAX_VALUE) }.groupBy({ it.first }, { it.second })
+    }
+
     /** Received messages newer than each thread's "read up to" time (text and date), for unread counts. */
     suspend fun unreadSince(readUpTo: Map<Long, Long>): Map<Long, List<Pair<String, Long>>> = withContext(Dispatchers.IO) {
         val threads = readUpTo.filterKeys { it > 0 }

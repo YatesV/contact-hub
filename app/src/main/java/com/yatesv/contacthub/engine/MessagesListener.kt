@@ -79,6 +79,11 @@ class MessagesListener : NotificationListenerService() {
         msgs.filter { it.person == null || it.person?.name == style.user.name }.forEach { m ->
             m.text?.toString()?.let { ReplyWatch.sawOutgoing(key, it) }
         }
+        // ...or a reply you typed outside Orbit (Google Messages' own notification, a watch): that chat is read
+        val yours = msgs.filter { it.person == null || it.person?.name == style.user.name }.map { it.timestamp }
+        OutsideReplies.newest(yours, OutsideReplies.orbitSends(this, key)).takeIf { it > 0 }?.let { at ->
+            Hub.scope.launch { if (OutsideReplies.markReadUpTo(key, at)) Hub.changed() }
+        }
 
         val handle = n.replyHandle(pkg, title)
         handle?.let {

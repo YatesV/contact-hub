@@ -95,6 +95,8 @@ import com.yatesv.contacthub.data.Phone
 import com.yatesv.contacthub.data.Reactions
 import com.yatesv.contacthub.engine.ActionReceiver
 import com.yatesv.contacthub.engine.MessagesListener
+import com.yatesv.contacthub.engine.Notifier
+import com.yatesv.contacthub.engine.OutsideReplies
 import kotlinx.coroutines.launch
 
 data class ConvRow(
@@ -192,6 +194,17 @@ object InboxData {
             rows += row(key, 0, Phone.addresses(key), last.body, last.date, 0)
         }
         fun readUpTo(r: ConvRow) = maxOf(r.meta.lastRead, installTime)
+        // Replied from another app since: that chat has been seen
+        val elsewhere = Hub.sms.sentElsewhere(rows.filter { it.unread }.associate { it.threadId to readUpTo(it) }, Hub.app.packageName)
+        rows.indices.forEach { i ->
+            val r = rows[i]
+            val sent = elsewhere[r.threadId].takeIf { r.unread } ?: return@forEach
+            val at = OutsideReplies.newest(sent, OutsideReplies.orbitSends(Hub.app, r.key) + locals[r.key].orEmpty().filter { it.outgoing }.map { it.date })
+            if (at <= readUpTo(r)) return@forEach
+            OutsideReplies.markReadUpTo(r.key, at)
+            rows[i] = r.copy(meta = r.meta.copy(lastRead = at), unread = r.lastIncoming > at)
+            if (!rows[i].unread) Notifier.cancel(Hub.app, r.key)
+        }
         val waiting = Hub.sms.unreadSince(rows.filter { it.unread }.associate { it.threadId to readUpTo(it) })
         return rows.map { r ->
             if (!r.unread) r

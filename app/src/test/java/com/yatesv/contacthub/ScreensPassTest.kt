@@ -84,6 +84,15 @@ class ScreensPassLogicTest {
         assertEquals(emptyList<Int>(), AlphaIndex.starts(AlphaIndex.sections(emptyList<String>()) { it }, 1))
     }
 
+    @Test fun outsideReplyRules() {
+        val m = 60_000L
+        val newest = com.yatesv.contacthub.engine.OutsideReplies::newest
+        assertEquals(0L, newest(emptyList(), emptyList()))
+        assertEquals("not Orbit's", 50 * m, newest(listOf(20 * m, 50 * m), emptyList()))
+        assertEquals("Orbit sent the last one, you sent the one before", 20 * m, newest(listOf(20 * m, 50 * m), listOf(49 * m)))
+        assertEquals(0L, newest(listOf(20 * m), listOf(18 * m)))
+    }
+
     @Test fun answerSwipeRules() {
         assertEquals("barely moved", 0, AnswerSwipe.result(-0.1f, 0f))
         assertEquals("not far enough", 0, AnswerSwipe.result(-0.5f, 0f))
@@ -144,6 +153,37 @@ class ScreensPassTest {
         assertEquals(0, rows.getValue("Mom").unreadCount)
         app(Screen.Tabs)
         waitFor("You: ok love you"); waitFor("bring the speaker"); waitFor("2")
+    }
+
+    // ---- Replying from another app
+
+    private val min = 60_000L
+    /** Jake texts, something goes out 10 minutes later, and maybe Jake texts again. */
+    private fun replied(by: String, after: Boolean = false) = FakePhone.install(listOf(FakePhone.Person("Jake", jake)), listOfNotNull(
+        FakePhone.Text(1, jake, "you up?", now + min, 1), FakePhone.Text(1, jake, "yeah", now + 11 * min, 2, by),
+        if (after) FakePhone.Text(1, jake, "cool come over", now + 15 * min, 1) else null))
+    private fun load() = runBlocking { InboxData.load() }.single { it.name == "Jake" }
+
+    @Test fun replyingInAnotherAppMarksItRead() {
+        replied("com.samsung.android.messaging")
+        assertFalse(load().unread)
+        assertEquals("remembered", now + 11 * min, runBlocking { Hub.db.dao().meta(jake) }!!.lastRead)
+        assertFalse(load().unread)
+    }
+
+    @Test fun textsAfterYourReplyStayUnread() {
+        replied("com.samsung.android.messaging", after = true)
+        assertTrue(load().unread)
+        assertEquals("only the one after your reply", 1, load().unreadCount)
+    }
+
+    /** The catch: a scheduled text or auto-reply going out must not hide a text you haven't seen. */
+    @Test fun orbitsOwnSendsLeaveItUnread() {
+        replied(Hub.app.packageName)
+        assertTrue("sent by Orbit directly", load().unread)
+        replied("com.google.android.apps.messaging")
+        com.yatesv.contacthub.engine.OutsideReplies.orbitSending(Hub.app, jake, now + 11 * min - 20_000)
+        assertTrue("sent by Orbit through Google Messages", load().unread)
     }
 
     @Test fun holdingAChatOpensTheMenu() {

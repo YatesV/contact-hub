@@ -150,12 +150,14 @@ object SendQueue {
                 set(next.id) { it.copy(state = "sending") }
                 // Only drive Google Messages while you're looking at Orbit (not after you pressed Home)
                 val drive = (next.drive && AppState.foreground) || next.forceDrive
+                OutsideReplies.orbitSending(app, next.key)
                 val r = runCatching {
                     if (next.uris.isNotEmpty())
                         Sender.sendMedia(app, next.key, next.uris.map { android.net.Uri.parse(it) }, next.body, allowDriving = drive, queued = true)
                     else Sender.send(app, next.key, next.body, next.addresses.ifEmpty { Sender.addressesOf(next.key) },
                         allowDriving = drive, replyTo = next.replyTo, queued = true)
                 }.getOrElse { SendResult(false, Route.NONE, it.message ?: "Error") }
+                if (r.ok || r.uncertain) OutsideReplies.orbitSending(app, next.key)
                 when {
                     r.route == Route.HELD -> set(next.id) { it.copy(state = "held", error = r.error, forceDrive = false) }
                     r.ok -> set(next.id) { it.copy(state = "sent", sentAt = System.currentTimeMillis()) }

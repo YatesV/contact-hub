@@ -46,7 +46,7 @@ private suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { c ->
 
 /**
  * Smart replies, catch-up summaries, translation and voice-message transcription.
- * Works on the phone with no account. If you add an AI key (Grok or OpenAI) in Settings → AI,
+ * Works on the phone with no account. If you add an AI key (Grok or OpenAI) in Settings → Auto-reply & AI,
  * replies sound more like you and summaries are written by the AI. Messages only leave the phone
  * when you've added a key.
  */
@@ -69,7 +69,7 @@ object Ai {
         if (code !in 200..299) throw IllegalStateException(when (code) {
             401, 403 -> "The AI key wasn't accepted"
             429 -> "AI rate limit or out of credits"
-            404 -> "AI model not found (tap Test in Settings → AI to pick one)"
+            404 -> "AI model not found (tap Save & test in Settings → Auto-reply & AI to pick one)"
             else -> "AI error $code"
         })
         return JSONObject(text)

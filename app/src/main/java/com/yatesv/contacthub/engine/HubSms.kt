@@ -260,7 +260,7 @@ object HubSms {
         }
         val m = runCatching { Pdu.parse(bytes) }.getOrElse { com.yatesv.contacthub.data.HubLog.w("MMS", "couldn't read downloaded MMS", it); null }
         if (m == null) {
-            Notifier.status(ctx, 7003, "Couldn't open a picture message", "Run Settings → Developer → self-test and send the log.")
+            Notifier.status(ctx, 7003, "Couldn't open a picture message", "Run Settings → Help & developer → Developer → self-test and send the log.")
             return
         }
         val me = myNumbers(ctx).toMutableSet()

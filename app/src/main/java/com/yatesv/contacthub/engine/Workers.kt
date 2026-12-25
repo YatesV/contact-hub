@@ -16,6 +16,7 @@ import com.yatesv.contacthub.data.LocalMessage
 import com.yatesv.contacthub.data.Reaction
 import com.yatesv.contacthub.data.Scheduled
 import com.yatesv.contacthub.data.Settings
+import com.yatesv.contacthub.data.migrated
 import com.yatesv.contacthub.data.Starred
 import org.json.JSONArray
 import org.json.JSONObject
@@ -214,7 +215,7 @@ object Backup {
         fun JSONObject.objs(k: String) = optJSONArray(k)?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.orEmpty()
         j.optJSONObject("settings")?.let { sj ->
             val keep = Hub.settings.value
-            Hub.settings.update { Settings.fromJson(sj).copy(l360Token = keep.l360Token, pinHash = keep.pinHash, mapboxToken = keep.mapboxToken, aiKey = keep.aiKey, driveUri = keep.driveUri, onboarded = true) }
+            Hub.settings.update { Settings.fromJson(sj).copy(l360Token = keep.l360Token, pinHash = keep.pinHash, mapboxToken = keep.mapboxToken, aiKey = keep.aiKey, driveUri = keep.driveUri, onboarded = true).migrated() }
         }
         j.objs("meta").forEach { o -> dao.putMeta(ConvMeta(o.getString("key"), o.optBoolean("pinned"), o.optBoolean("archived"),
             o.optBoolean("muted"), o.optBoolean("hidden"), o.optLong("folderId"), o.optString("customName"), o.optString("photoUri"),

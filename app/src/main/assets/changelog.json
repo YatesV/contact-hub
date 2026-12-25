@@ -3,6 +3,23 @@
   "updates": [
     {
       "build": "next",
+      "date": "2026-12-25T03:45",
+      "title": "New Animations screen & easier Settings",
+      "notes": [
+        "Animations is a new screen with a small live phone at the top that plays whatever you're changing, so you see it right away",
+        "Pick one style and speed for everything: iOS, Bouncy, Smooth, Snappy, Fluid, Playful, or your own with sliders or a curve you draw",
+        "Give any part its own style and speed: pages, tabs, message bubbles, reactions, menus, lists, buttons, photos and calls",
+        "New page changes: Cards, Lift and Slide up. New choices for how tabs switch and how messages arrive. Fold is the same as before",
+        "Save your whole setup under a name, switch between setups, or reset it all",
+        "Smoother: pages and the blur behind menus no longer rebuild the screen while they move, and Orbit asks your screen for its fastest refresh rate. You can turn that off in Animations → Touch",
+        "Settings has a search bar that finds any single setting and takes you to it. Simple switches can be flipped right in the results",
+        "Settings pages are sorted into groups, show what they're set to, and remember where you were when you go back",
+        "Accent color now works with the Orbit, iMessage and Samsung styles too",
+        "Some things moved: updates are in Settings → Updates, auto-reply is in Auto-reply & AI, and help is in Help & developer"
+      ]
+    },
+    {
+      "build": 60,
       "date": "2026-12-25T03:30",
       "title": "Laptop replies mark chats read",
       "notes": [

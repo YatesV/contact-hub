@@ -53,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -101,12 +102,12 @@ private fun ConvMenuContent(req: ConvMenu.Request) {
     val appear = remember { Animatable(0f) }
     var closing by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { appear.animateTo(1f, if (Hub.settings.value.motion == "curve") Motion.spec(Motion.Cat.MENUS) else Motion.popSpec()) }
+    LaunchedEffect(Unit) { appear.animateTo(1f, Motion.popSpec(Motion.Cat.MENUS)) }
     fun close(then: () -> Unit = {}) {
         if (closing) return
         closing = true
         scope.launch {
-            appear.animateTo(0f, if (Motion.enabled()) tween(150) else androidx.compose.animation.core.snap())
+            appear.animateTo(0f, tween(Motion.ms(150, Motion.Cat.MENUS)))
             if (ConvMenu.open === req) ConvMenu.open = null
             then()
         }
@@ -122,7 +123,7 @@ private fun ConvMenuContent(req: ConvMenu.Request) {
     val bars = WindowInsets.systemBars
     val topPad = bars.getTop(density) + with(density) { 12.dp.roundToPx() }
     val bottomPad = bars.getBottom(density) + with(density) { 12.dp.roundToPx() }
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f * appear.value.coerceIn(0f, 1f)))
+    Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = 0.32f * appear.value.coerceIn(0f, 1f)) }
         .clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close") { close() }) {
         Column(
             Modifier.layout { m, c ->
@@ -142,7 +143,7 @@ private fun ConvMenuContent(req: ConvMenu.Request) {
                     val v = appear.value; scaleX = 0.94f + 0.06f * v; scaleY = 0.94f + 0.06f * v; alpha = (v * 1.6f).coerceIn(0f, 1f)
                 },
             ) {
-                Column(Modifier.animateContentSize(Motion.spec()).padding(14.dp)) {
+                Column(Modifier.animateContentSize(Motion.spec(Motion.Cat.MENUS)).padding(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Avatar(r.name, r.photo, 36.dp, group = r.isGroup && r.photo == null)
                         Text(r.name, Modifier.weight(1f).padding(horizontal = 10.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,

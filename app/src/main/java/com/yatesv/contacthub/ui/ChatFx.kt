@@ -54,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -76,17 +77,16 @@ import kotlinx.coroutines.launch
 @Composable
 fun EnterAnim(isNew: Boolean, outgoing: Boolean, fromPending: Boolean = false, onShown: () -> Unit, content: @Composable () -> Unit) {
     // A message that was showing faded while sending just "fills in" with a tiny pop instead of flying in again
-    val p = remember { Animatable(if (isNew && Motion.enabled()) (if (fromPending) 0.85f else 0f) else 1f) }
+    val p = remember { Animatable(if (isNew && Motion.on(Motion.Cat.BUBBLES)) (if (fromPending) 0.85f else 0f) else 1f) }
     LaunchedEffect(Unit) {
-        if (p.value < 1f) p.animateTo(1f, if (Hub.settings.value.motion == "curve") Motion.spec(Motion.Cat.BUBBLES) else Motion.popSpec())
+        if (p.value < 1f) p.animateTo(1f, Motion.popSpec(Motion.Cat.BUBBLES))
         onShown()
     }
-    val density = LocalDensity.current
+    val style = if (fromPending) "rise" else Hub.settings.value.bubbleAnim
     Box(Modifier.graphicsLayer {
-        val v = p.value
-        alpha = v.coerceIn(0f, 1f)
-        translationY = (1 - v) * with(density) { 48.dp.toPx() }
-        scaleX = 0.85f + 0.15f * v; scaleY = 0.85f + 0.15f * v
+        val f = bubbleFrame(style, p.value, outgoing)
+        alpha = f.alpha; scaleX = f.scale; scaleY = f.scale
+        translationX = f.x.dp.toPx(); translationY = f.y.dp.toPx()
         transformOrigin = TransformOrigin(if (outgoing) 1f else 0f, 1f)
     }) { content() }
 }
@@ -95,15 +95,15 @@ fun EnterAnim(isNew: Boolean, outgoing: Boolean, fromPending: Boolean = false, o
 @Composable
 fun PopIn(key: String, content: @Composable () -> Unit) {
     val s = Hub.settings.value
-    val scale = remember(key) { Animatable(if (Motion.params() == null) 1f else 0f) }
+    val on = Motion.on(Motion.Cat.REACTIONS)
+    val scale = remember(key) { Animatable(if (on) 0f else 1f) }
     val rot = remember(key) { Animatable(0f) }
     LaunchedEffect(key) {
-        launch { scale.animateTo(1f, Motion.popSpec()) }
-        if (s.animatedReactions && Motion.params() != null) {
-            scale.snapTo(0f)
-            launch { scale.animateTo(1.35f, Motion.popSpec()); scale.animateTo(1f, Motion.spec()) }
-            rot.animateTo(-18f, Motion.spec()); rot.animateTo(14f, Motion.spec()); rot.animateTo(0f, Motion.popSpec())
-        }
+        if (!on) return@LaunchedEffect
+        val c = Motion.Cat.REACTIONS
+        if (!s.animatedReactions) { scale.animateTo(1f, Motion.popSpec(c)); return@LaunchedEffect }
+        launch { scale.animateTo(1.35f, Motion.popSpec(c)); scale.animateTo(1f, Motion.spec(c)) }
+        rot.animateTo(-18f, Motion.spec(c)); rot.animateTo(14f, Motion.spec(c)); rot.animateTo(0f, Motion.popSpec(c))
     }
     Box(Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value; rotationZ = rot.value }) { content() }
 }
@@ -121,7 +121,7 @@ fun IosMessageMenu(
 ) {
     val links = remember(m.body) { com.yatesv.contacthub.data.Links.find(m.body).distinctBy { it.target }.take(2) }
     val appear = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { appear.animateTo(1f, if (Hub.settings.value.motion == "curve") Motion.spec(Motion.Cat.MENUS) else Motion.popSpec()) }
+    LaunchedEffect(Unit) { appear.animateTo(1f, Motion.popSpec(Motion.Cat.MENUS)) }
     val style = LocalChatStyle.current
     val density = LocalDensity.current
     Popup(popupPositionProvider = object : PopupPositionProvider {
@@ -129,7 +129,7 @@ fun IosMessageMenu(
                                        layoutDirection: androidx.compose.ui.unit.LayoutDirection, popupContentSize: androidx.compose.ui.unit.IntSize) = IntOffset.Zero
     }, onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
         BoxWithConstraints(Modifier.fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.25f * appear.value))
+            .drawBehind { drawRect(Color.Black, alpha = 0.25f * appear.value.coerceIn(0f, 1f)) }
             .clickable(remember { MutableInteractionSource() }, null, onClick = onDismiss)) {
             val screenH = with(density) { maxHeight.toPx() }
             val screenW = with(density) { maxWidth.toPx() }
@@ -151,12 +151,12 @@ fun IosMessageMenu(
             Surface(
                 shape = RoundedCornerShape(28.dp), shadowElevation = 12.dp, color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.offset { IntOffset(if (alignRight) (r.right - with(density) { 300.dp.toPx() }).toInt().coerceAtLeast(16) else leftPx.toInt(), (top - barH - gap).toInt()) }
-                    .graphicsLayer { scaleX = appear.value; scaleY = appear.value; alpha = appear.value; transformOrigin = TransformOrigin(if (alignRight) 1f else 0f, 1f) },
+                    .graphicsLayer { scaleX = appear.value; scaleY = appear.value; alpha = appear.value.coerceIn(0f, 1f); transformOrigin = TransformOrigin(if (alignRight) 1f else 0f, 1f) },
             ) {
                 Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
                     Reactions.picker.take(7).forEachIndexed { i, e ->
                         val pop = remember { Animatable(0f) }
-                        LaunchedEffect(Unit) { kotlinx.coroutines.delay(i * 25L); pop.animateTo(1f, Motion.popSpec()) }
+                        LaunchedEffect(Unit) { kotlinx.coroutines.delay(Motion.ms(i * 25, Motion.Cat.MENUS).toLong()); pop.animateTo(1f, Motion.popSpec(Motion.Cat.MENUS)) }
                         Text(e, fontSize = 28.sp, modifier = Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value }
                             .clip(RoundedCornerShape(50)).clickable { onReact(e) }.padding(6.dp))
                     }
@@ -175,7 +175,7 @@ fun IosMessageMenu(
                 shape = RoundedCornerShape(16.dp), shadowElevation = 12.dp, color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.width(230.dp)
                     .offset { IntOffset(if (alignRight) (r.right - with(density) { 230.dp.toPx() }).toInt().coerceAtLeast(16) else leftPx.toInt(), (top + bubbleH + gap).toInt()) }
-                    .graphicsLayer { scaleX = appear.value; scaleY = appear.value; alpha = appear.value; transformOrigin = TransformOrigin(if (alignRight) 1f else 0f, 0f) },
+                    .graphicsLayer { scaleX = appear.value; scaleY = appear.value; alpha = appear.value.coerceIn(0f, 1f); transformOrigin = TransformOrigin(if (alignRight) 1f else 0f, 0f) },
             ) {
                 Column {
                     links.forEach { l ->

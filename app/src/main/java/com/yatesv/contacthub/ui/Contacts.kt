@@ -275,8 +275,8 @@ fun ContactScreen(number: String) {
     Scaffold(topBar = {
         TopAppBar(title = {
             androidx.compose.animation.AnimatedVisibility(collapsed,
-                enter = androidx.compose.animation.fadeIn(Motion.spec()) + androidx.compose.animation.slideInVertically(Motion.spec()) { it / 2 },
-                exit = androidx.compose.animation.fadeOut(Motion.spec()) + androidx.compose.animation.slideOutVertically(Motion.spec()) { it / 2 }) {
+                enter = androidx.compose.animation.fadeIn(Motion.spec(Motion.Cat.PAGES)) + androidx.compose.animation.slideInVertically(Motion.spec(Motion.Cat.PAGES)) { it / 2 },
+                exit = androidx.compose.animation.fadeOut(Motion.spec(Motion.Cat.PAGES)) + androidx.compose.animation.slideOutVertically(Motion.spec(Motion.Cat.PAGES)) { it / 2 }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Avatar(name, contact?.photo, 32.dp)
                     Text(name, Modifier.padding(start = 10.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1,
@@ -331,7 +331,7 @@ fun ContactScreen(number: String) {
             }
 
             // Useful things first. A section with nothing in it is one slim row you can tap to fill in.
-            Column(Modifier.animateContentSize(Motion.spec())) {
+            Column(Modifier.animateContentSize(Motion.spec(Motion.Cat.LISTS))) {
                 // ---- Location
                 val onMap = member?.lat != null && member.lng != null
                 val signedIn = settings.l360Token.isNotBlank()

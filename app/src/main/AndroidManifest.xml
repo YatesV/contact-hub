@@ -106,7 +106,7 @@
             </intent-filter>
         </activity>
 
-        <!-- App icon: Orbit (pick in Settings → Look & feel → App icon) -->
+        <!-- App icon: Orbit (pick in Settings → Look → App icon) -->
         <!-- A chat in a floating bubble -->
         <activity
             android:name=".ui.BubbleActivity"
@@ -130,7 +130,7 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- App icon: Neon (pick in Settings → Look & feel → App icon) -->
+        <!-- App icon: Neon (pick in Settings → Look → App icon) -->
         <activity-alias
             android:name=".IconNeon"
             android:targetActivity=".ui.MainActivity"
@@ -145,7 +145,7 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- App icon: Sunset (pick in Settings → Look & feel → App icon) -->
+        <!-- App icon: Sunset (pick in Settings → Look → App icon) -->
         <activity-alias
             android:name=".IconSunset"
             android:targetActivity=".ui.MainActivity"
@@ -160,7 +160,7 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- App icon: Mono (pick in Settings → Look & feel → App icon) -->
+        <!-- App icon: Mono (pick in Settings → Look → App icon) -->
         <activity-alias
             android:name=".IconMono"
             android:targetActivity=".ui.MainActivity"

@@ -94,30 +94,34 @@ class ScreensTest {
     @Test fun starred() { show { StarredScreen() } }
     @Test fun scheduled() { show { ScheduledScreen() } }
     @Test fun shareSocial() { show { ShareSocialScreen(Social.INSTAGRAM, "someone") } }
-    @Test fun settingsHome() { show { SettingsHome() }; rule.onNodeWithText("Look & feel").assertExists() }
+    @Test fun settingsHome() { show { SettingsHome() }; rule.onNodeWithText("Look").assertExists() }
 
     /** Regression: opening Settings must not open any sub-page by itself. */
     @Test fun settingsHomeDoesNotNavigate() {
         com.yatesv.contacthub.ui.Nav.stack.retainAll { it == com.yatesv.contacthub.ui.Screen.Tabs }
         show { SettingsHome() }
         org.junit.Assert.assertEquals(1, com.yatesv.contacthub.ui.Nav.stack.size)
-        rule.onNodeWithText("Look & feel").performClick(); settle()
+        rule.onNodeWithText("Look").performClick(); settle()
         org.junit.Assert.assertEquals(com.yatesv.contacthub.ui.Screen.SettingsPage("look"), com.yatesv.contacthub.ui.Nav.top)
     }
 
     @Test fun everySettingsPage() {
-        val pages = listOf("setup", "look", "motion", "messaging", "notifications", "privacy", "life360", "backup",
-            "privacydata", "developer", "about", "licenses", "reports", "updatehistory", "ai", "arrivals", "laptop")
+        val pages = com.yatesv.contacthub.ui.settingsPages.keys.toList()
         var page by mutableStateHolder("setup")
         rule.mainClock.autoAdvance = false
         rule.setContent { HubTheme { SettingsPage(page.value) } }
-        pages.forEach { p -> page.value = p; settle() }
+        pages.forEach { p ->
+            page.value = p
+            // Without this the change is only noticed on the next one, and every other page was skipped
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); settle(500)
+            rule.onAllNodesWithText(com.yatesv.contacthub.ui.settingsPages.getValue(p).title, useUnmergedTree = true).fetchSemanticsNodes().let { org.junit.Assert.assertTrue("$p didn't open", it.isNotEmpty()) }
+        }
     }
 
     @Test fun curveEditor() {
         Hub.settings.update { it.copy(motion = "curve") }
         show { SettingsPage("motion") }
-        rule.onNodeWithText("Editing: ").assertExists()
+        rule.onNodeWithText("Start from").assertExists()
         Hub.settings.update { it.copy(motion = "ios") }
     }
 

@@ -1,0 +1,4 @@
+# Tells Android to compile Orbit's own code ahead of time instead of while you're using it, so the first
+# scroll, chat and animation after an update are smooth too. (Compose and the other libraries bring their own.)
+HSPLcom/yatesv/contacthub/**->**(**)**
+Lcom/yatesv/contacthub/**;

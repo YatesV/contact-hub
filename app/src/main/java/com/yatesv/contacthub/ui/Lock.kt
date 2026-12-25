@@ -57,7 +57,7 @@ fun unlockHidden(act: MainActivity, onOk: () -> Unit) {
     when {
         s.useBiometric && canUseBiometric(act) -> biometricPrompt(act, "Unlock hidden chats") { Nav.hiddenUnlocked = true; onOk() }
         s.pinHash.isNotBlank() -> { Nav.openHiddenAfterUnlock = true; Nav.locked = true }
-        else -> Toast.makeText(act, "Set a PIN or fingerprint in Settings > Privacy first", Toast.LENGTH_LONG).show()
+        else -> Toast.makeText(act, "Set a PIN or fingerprint in Settings > Lock & hidden first", Toast.LENGTH_LONG).show()
     }
 }
 

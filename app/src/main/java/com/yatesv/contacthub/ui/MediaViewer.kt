@@ -93,19 +93,21 @@ fun MediaViewerOverlay() {
     val pager = rememberPagerState(initialPage = start) { items.size }
     var chrome by remember { mutableStateOf(true) }
     // 0 = shrunk into its chat bubble, 1 = full screen. Grows out of the bubble on open, back into it on close.
-    val enter = remember { Animatable(if (Motion.enabled()) 0f else 1f) }
+    val enter = remember { Animatable(if (Motion.on(Motion.Cat.PHOTOS)) 0f else 1f) }
     // Swipe-down-to-close distance (px)
     val drag = remember { Animatable(0f) }
     var origin by remember { mutableStateOf(Offset.Zero) }
     var closing by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { MediaViewer.zoomed = false; enter.animateTo(1f, Motion.spec(Motion.Cat.MENUS)) }
+    LaunchedEffect(Unit) { MediaViewer.zoomed = false; enter.animateTo(1f, Motion.spec(Motion.Cat.PHOTOS)) }
     fun close() {
         if (closing) return
         closing = true; chrome = false
         scope.launch {
-            if (Motion.enabled()) {
-                launch { drag.animateTo(0f, Motion.spec(Motion.Cat.MENUS)) }
-                enter.animateTo(0f, androidx.compose.animation.core.spring(1f, Motion.params()?.stiffness ?: 380f))
+            if (Motion.on(Motion.Cat.PHOTOS)) {
+                launch { drag.animateTo(0f, Motion.spec(Motion.Cat.PHOTOS)) }
+                // No bounce on the way back in: it would shrink past its bubble
+                val sp = Motion.spring(Motion.Cat.PHOTOS, pop = false)
+                enter.animateTo(0f, if (sp != null) androidx.compose.animation.core.spring(1f, sp.stiffness, 0.0008f) else Motion.spec(Motion.Cat.PHOTOS))
             }
             MediaViewer.open = null
         }
@@ -113,9 +115,10 @@ fun MediaViewerOverlay() {
     BackHandler { close() }
     Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInWindow() }) {
         val w = LocalWindowSize()
-        val dragFrac = (drag.value / (w.height * 0.5f).coerceAtLeast(1f)).coerceIn(0f, 1f)
+        fun dragFrac() = (drag.value / (w.height * 0.5f).coerceAtLeast(1f)).coerceIn(0f, 1f)
+        val settled by remember { androidx.compose.runtime.derivedStateOf { enter.value > 0.9f } }
         // Black fades in with the photo and lightens as you drag it down, so you see the chat behind
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = enter.value.coerceIn(0f, 1f) * (1f - dragFrac * 0.85f) }.background(Color.Black))
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = enter.value.coerceIn(0f, 1f) * (1f - dragFrac() * 0.85f) }.background(Color.Black))
         val pageUri = items.getOrNull(pager.currentPage)?.uri
         // The bubble it came from, if it's still on screen (otherwise it just shrinks and fades)
         val from = pageUri?.let { MediaViewer.bounds[it] }?.takeIf { r -> r.width > 1f && r.bottom > origin.y && r.top < origin.y + w.height }
@@ -125,12 +128,12 @@ fun MediaViewerOverlay() {
                 val pc = p.coerceAtLeast(0f)
                 if (from != null) {
                     val s0 = from.width / size.width.coerceAtLeast(1f)
-                    val s = androidx.compose.ui.util.lerp(s0, 1f, p) * (1f - 0.25f * dragFrac)
+                    val s = androidx.compose.ui.util.lerp(s0, 1f, p) * (1f - 0.25f * dragFrac())
                     scaleX = s; scaleY = s
                     translationX = androidx.compose.ui.util.lerp(from.center.x - (origin.x + size.width / 2f), 0f, pc)
                     translationY = androidx.compose.ui.util.lerp(from.center.y - (origin.y + size.height / 2f), 0f, pc) + drag.value
                 } else {
-                    val s = androidx.compose.ui.util.lerp(0.86f, 1f, p) * (1f - 0.25f * dragFrac)
+                    val s = androidx.compose.ui.util.lerp(0.86f, 1f, p) * (1f - 0.25f * dragFrac())
                     scaleX = s; scaleY = s; alpha = pc.coerceIn(0f, 1f); translationY = drag.value
                 }
             }
@@ -159,7 +162,7 @@ fun MediaViewerOverlay() {
                     if (dragging) {
                         val v = tracker.calculateVelocity().y
                         if (drag.value > 110.dp.toPx() || v > 1300f) close()
-                        else { chrome = true; scope.launch { drag.animateTo(0f, Motion.spec(Motion.Cat.MENUS)) } }
+                        else { chrome = true; scope.launch { drag.animateTo(0f, Motion.spec(Motion.Cat.PHOTOS)) } }
                     }
                 }
             }, beyondViewportPageCount = 1) { page ->
@@ -167,7 +170,7 @@ fun MediaViewerOverlay() {
             if (a.mime.startsWith("video")) VideoPage(a.uri, active = pager.currentPage == page)
             else ZoomImage(a.uri, active = pager.currentPage == page, onTap = { chrome = !chrome })
         }
-        androidx.compose.animation.AnimatedVisibility(chrome && enter.value > 0.9f && !closing, enter = androidx.compose.animation.fadeIn(Motion.spec()), exit = androidx.compose.animation.fadeOut(Motion.spec())) {
+        androidx.compose.animation.AnimatedVisibility(chrome && settled && !closing, enter = androidx.compose.animation.fadeIn(Motion.spec(Motion.Cat.PHOTOS)), exit = androidx.compose.animation.fadeOut(Motion.spec(Motion.Cat.PHOTOS))) {
         Column(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.45f)).statusBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ close() }) { Icon(Icons.Default.Close, "Close", tint = Color.White) }

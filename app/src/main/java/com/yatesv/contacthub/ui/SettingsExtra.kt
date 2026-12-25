@@ -76,80 +76,7 @@ import kotlinx.coroutines.launch
 
 private fun upd(block: (Settings) -> Settings) = Hub.settings.update(block)
 
-// ---------------- Motion & feel ----------------
-
-@Composable
-fun MotionPage() {
-    val s by Hub.settings.flow.collectAsState()
-    val view = LocalView.current
-    var replay by remember { mutableIntStateOf(0) }
-    SectionTitle("Animation style")
-    ChoiceRow("Feel", Motion.labels.toList(), s.motion) { v ->
-        upd { st ->
-            val p = Motion.presets[v]
-            if (v == "custom") st.copy(motion = v) else st.copy(motion = v, springDamping = p?.damping ?: st.springDamping, springStiffness = p?.stiffness ?: st.springStiffness)
-        }
-        replay++; Haptics.tap(view)
-    }
-    if (s.motion == "curve") CurveStudio(s)
-    // Graph + live preview for the spring styles
-    if (s.motion != "curve") HubCard {
-        Text("How it moves", style = MaterialTheme.typography.labelLarge)
-        run {
-            SpringGraph(Motion.params(s), MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.outlineVariant,
-                Modifier.fillMaxWidth().height(120.dp).padding(vertical = 8.dp).semantics { contentDescription = "Spring curve graph" })
-            Text("Time →   (the line is where it ends up; bumps above it are bounce). Pick \"My curve\" to draw your own.",
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Spacer(Modifier.height(10.dp))
-        MotionPreview(s, replay)
-        TextButton({ replay++; Haptics.tap(view) }) { Text("Replay") }
-    }
-    SectionTitle("Fine-tune (Spring)")
-    SliderRow("Bounciness", 1.2f - s.springDamping, 0.05f..0.85f, "%.0f%%".format((1.2f - s.springDamping) / 0.85f * 100)) { v ->
-        upd { it.copy(motion = "custom", springDamping = 1.2f - v) }; replay++
-    }
-    SliderRow("Speed", s.springStiffness, 80f..1500f, s.springStiffness.toInt().toString()) { v ->
-        upd { it.copy(motion = "custom", springStiffness = v) }; replay++
-    }
-    SectionTitle("Screens & menus")
-    ChoiceRow("Screen transition", listOf("fold" to "Fold (3D)", "slide" to "iOS slide", "fade" to "Fade", "zoom" to "Zoom"), s.transition) { v -> upd { it.copy(transition = v) } }
-    if (s.transition == "fold") SliderRow("Fold intensity", s.foldIntensity, 0f..1f,
-        when { s.foldIntensity < 0.2f -> "Subtle"; s.foldIntensity > 0.8f -> "Dramatic"; else -> "%.0f%%".format(s.foldIntensity * 100) }) { v ->
-        upd { it.copy(foldIntensity = v) }; replay++
-    }
-    ChoiceRow("Long-press menu", listOf("ios" to "iOS (lift + blur)", "sheet" to "Bottom sheet"), s.menuStyle) { v -> upd { it.copy(menuStyle = v) } }
-    SliderRow("Scroll speed (page moves further than your finger)", s.scrollSpeed, 1f..3f,
-        when { s.scrollSpeed <= 1.05f -> "Normal"; s.scrollSpeed >= 2.85f -> "Fastest"; else -> "%.1f×".format(s.scrollSpeed) }) { v ->
-        upd { it.copy(scrollSpeed = v) }
-    }
-    SwitchRow("Drag keyboard closed", "Drag down through a chat and the keyboard follows your finger", s.keyboardDrag) { v -> upd { it.copy(keyboardDrag = v) } }
-    SectionTitle("Extras")
-    SwitchRow("Vibration", "Light ticks on send, react, swipe, long-press", s.haptics) { v -> upd { it.copy(haptics = v) }; if (v) Haptics.confirm(view) }
-    SwitchRow("Animated reactions", "Reactions pop and wiggle when they appear", s.animatedReactions) { v -> upd { it.copy(animatedReactions = v) } }
-    SwitchRow("Send sound", "A little whoosh when a message sends", s.sendSound) { v -> upd { it.copy(sendSound = v) }; if (v) SendSound.play() }
-    SwitchRow("Screen effects", "Confetti for \"happy birthday\", fireworks for \"congrats\", hearts for \"love you\". Only on your screen, never sent.", s.screenEffects) { v ->
-        upd { it.copy(screenEffects = v) }; if (v) Effects.current.value = Effect.CONFETTI
-    }
-}
-
-@Composable
-private fun MotionPreview(s: Settings, replay: Int) {
-    val st = LocalChatStyle.current
-    val x = remember { Animatable(0f) }
-    val pop = remember { Animatable(1f) }
-    LaunchedEffect(replay, s.motion, s.springDamping, s.springStiffness) {
-        x.snapTo(0f); pop.snapTo(0f)
-        launch { x.animateTo(1f, Motion.spec(s)) }
-        launch { pop.animateTo(1f, Motion.popSpec(s)) }
-    }
-    BoxWithConstraints(Modifier.fillMaxWidth().height(70.dp)) {
-        val travel = maxWidth - 150.dp
-        Text("Sliding in", color = st.sentText, modifier = Modifier.offset(x = travel * x.value).align(Alignment.TopStart)
-            .clip(st.bubble(true, true, true)).background(st.sent).padding(horizontal = 14.dp, vertical = 8.dp))
-        Text("❤️", fontSize = 26.sp, modifier = Modifier.align(Alignment.BottomEnd).graphicsLayer { scaleX = pop.value; scaleY = pop.value })
-    }
-}
+// ---------------- Curve editor ----------------
 
 /**
  * Curve editor: time goes left to right, progress bottom to top. Start and end dots are fixed;
@@ -252,141 +179,6 @@ fun CurveEditor(points: String, snap: Boolean, modifier: Modifier, onLive: (Stri
     }
 }
 
-/** Curve studio: pick a part of the app, start from a preset or a saved curve, bend it, see it live. */
-@Composable
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-fun CurveStudio(s: Settings) {
-    val view = LocalView.current
-    var cat by remember { mutableStateOf(Motion.Cat.ALL) }
-    var menu by remember { mutableStateOf(false) }
-    var saveDialog by remember { mutableStateOf(false) }
-    val (savedPts, savedDur) = Motion.curveFor(cat, s)
-    var live by remember(cat, savedPts) { mutableStateOf(savedPts) }
-    val overrides = remember(s.curveOverrides) { runCatching { org.json.JSONObject(s.curveOverrides) }.getOrDefault(org.json.JSONObject()) }
-    val customized = cat != Motion.Cat.ALL && overrides.has(cat.key)
-    val saved = remember(s.savedCurves) { runCatching { org.json.JSONArray(s.savedCurves) }.getOrDefault(org.json.JSONArray()) }
-
-    fun write(points: String = live, duration: Int = savedDur) {
-        if (cat == Motion.Cat.ALL) upd { it.copy(curvePoints = points, curveDuration = duration) }
-        else {
-            val o = org.json.JSONObject(s.curveOverrides).put(cat.key, org.json.JSONObject().put("p", points).put("d", duration))
-            upd { it.copy(curveOverrides = o.toString()) }
-        }
-    }
-
-    HubCard {
-        // Category picker
-        Box {
-            Row(Modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .clickable { menu = true }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Editing: ", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(cat.label, style = MaterialTheme.typography.labelLarge)
-                if (customized) Text("  • custom", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                Text("  ▾", style = MaterialTheme.typography.labelLarge)
-            }
-            androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
-                Motion.Cat.entries.forEach { c ->
-                    androidx.compose.material3.DropdownMenuItem({
-                        Column {
-                            Text(c.label)
-                            Text(if (c == Motion.Cat.ALL) "Used by everything you haven't customized" else if (overrides.has(c.key)) "Custom curve" else "Uses \"Everything\"",
-                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }, { cat = c; menu = false; Haptics.tap(view) })
-                }
-            }
-        }
-        CurveEditor(savedPts, s.curveSnap, Modifier.fillMaxWidth().height(230.dp).padding(vertical = 10.dp),
-            onLive = { live = it }, onChange = { live = it; write(it) })
-        Text("Tap to add a dot · drag to bend · double-tap a dot to remove. Dots above the dashed line overshoot.",
-            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(10.dp))
-        CategoryPreview(cat, live, savedDur)
-    }
-    SliderRow("Duration (${cat.label.lowercase()})", savedDur.toFloat(), 150f..1200f, "$savedDur ms") { v -> write(duration = v.toInt()) }
-    SwitchRow("Snap dots to grid", null, s.curveSnap) { v -> upd { it.copy(curveSnap = v) } }
-    SectionTitle("Start from")
-    androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Motion.curvePresets.forEach { (name, pts) -> Pill(name, live == pts) { live = pts; write(pts); Haptics.tap(view) } }
-        for (i in 0 until saved.length()) {
-            val o = saved.getJSONObject(i)
-            Pill("★ " + o.optString("name"), live == o.optString("p")) { live = o.optString("p"); write(o.optString("p"), o.optInt("d", savedDur)); Haptics.tap(view) }
-        }
-    }
-    Row(Modifier.padding(horizontal = 8.dp)) {
-        TextButton({ saveDialog = true }) { Text("Save this curve") }
-        if (customized) TextButton({
-            val o = org.json.JSONObject(s.curveOverrides).apply { remove(cat.key) }
-            upd { it.copy(curveOverrides = o.toString()) }
-        }) { Text("Use \"Everything\" curve") }
-        if (cat == Motion.Cat.ALL) TextButton({ upd { it.copy(curvePoints = Settings().curvePoints, curveDuration = Settings().curveDuration) } }) { Text("Reset") }
-    }
-    if (saved.length() > 0) TextButton({ upd { it.copy(savedCurves = "[]") } }, Modifier.padding(horizontal = 8.dp)) { Text("Delete saved curves") }
-
-    if (saveDialog) {
-        var name by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { saveDialog = false },
-            title = { Text("Save curve") },
-            text = { androidx.compose.material3.OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true) },
-            confirmButton = {
-                TextButton({
-                    val a = org.json.JSONArray(s.savedCurves).put(org.json.JSONObject().put("name", name.ifBlank { "Curve ${saved.length() + 1}" }).put("p", live).put("d", savedDur))
-                    upd { it.copy(savedCurves = a.toString()) }; saveDialog = false
-                }) { Text("Save") }
-            },
-            dismissButton = { TextButton({ saveDialog = false }) { Text("Cancel") } },
-        )
-    }
-}
-
-/** Looping preview that matches what the category animates. Follows your finger while you drag. */
-@Composable
-private fun CategoryPreview(cat: Motion.Cat, points: String, duration: Int) {
-    val st = LocalChatStyle.current
-    val p = remember { Animatable(0f) }
-    LaunchedEffect(points, duration, cat) {
-        val e = Motion.easing(points)
-        while (true) {
-            p.snapTo(0f)
-            p.animateTo(1f, androidx.compose.animation.core.tween(duration, easing = e))
-            kotlinx.coroutines.delay(450)
-        }
-    }
-    val v = p.value
-    BoxWithConstraints(Modifier.fillMaxWidth().height(110.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.4f))) {
-        val w = maxWidth
-        when (cat) {
-            Motion.Cat.ALL, Motion.Cat.PAGES -> {
-                // A page sliding in over another, like opening a chat
-                Box(Modifier.fillMaxSize().padding(10.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainer)) {
-                    Text("Messages", Modifier.padding(10.dp), style = MaterialTheme.typography.titleSmall)
-                }
-                Box(Modifier.fillMaxSize().padding(10.dp).graphicsLayer { translationX = (1f - v) * w.toPx() }
-                    .clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.background)) {
-                    Text("Chat", Modifier.padding(10.dp), style = MaterialTheme.typography.titleSmall)
-                    Text("Hey!", color = st.sentText, modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp)
-                        .clip(st.bubble(true, true, true)).background(st.sent).padding(horizontal = 12.dp, vertical = 6.dp))
-                }
-            }
-            Motion.Cat.BUBBLES -> Text("On my way 🚗", color = st.sentText, modifier = Modifier.align(Alignment.BottomEnd).padding(14.dp)
-                .graphicsLayer { translationY = (1f - v) * 60.dp.toPx(); val sc = 0.85f + 0.15f * v; scaleX = sc; scaleY = sc; alpha = v.coerceIn(0f, 1f)
-                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f) }
-                .clip(st.bubble(true, true, true)).background(st.sent).padding(horizontal = 14.dp, vertical = 8.dp))
-            Motion.Cat.REACTIONS -> Box(Modifier.align(Alignment.Center)) {
-                Text("Nice!", color = st.recvText, modifier = Modifier.clip(st.bubble(false, true, true)).background(st.recv).padding(horizontal = 16.dp, vertical = 10.dp))
-                Text("❤️", fontSize = 22.sp, modifier = Modifier.align(Alignment.TopEnd).offset(x = 12.dp, y = (-12).dp).graphicsLayer { scaleX = v; scaleY = v })
-            }
-            Motion.Cat.MENUS -> Column(Modifier.align(Alignment.TopEnd).padding(10.dp).width(150.dp)
-                .graphicsLayer { scaleX = 0.6f + 0.4f * v; scaleY = 0.6f + 0.4f * v; alpha = v.coerceIn(0f, 1f); transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0f) }
-                .clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(10.dp)) {
-                Text("Copy", style = MaterialTheme.typography.bodyMedium); Text("Star", style = MaterialTheme.typography.bodyMedium)
-            }
-        }
-    }
-}
-
 // ---------------- Messaging mode ----------------
 
 @Composable
@@ -397,8 +189,9 @@ fun ModeSwitch() {
     val role = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { tick++ }
     @Suppress("UNUSED_EXPRESSION") tick
     val hub = HubSms.isDefault(ctx)
-    SectionTitle("Texting mode")
-    ChoiceRow("Who handles your texts", listOf("google" to "Google Messages mode (RCS)", "hub" to "Orbit mode (SMS/MMS)"), if (hub) "hub" else "google") { v ->
+    Section(note = if (hub) "Orbit sends and receives everything itself. No RCS (typing dots, read receipts, RCS reactions). To go back, pick Google Messages as your SMS app on the next screen."
+        else "Google Messages stays your texting app and handles RCS in the background. Orbit sends through it so nothing looks different to anyone.") {
+    ChoiceRow("Texting app", listOf("google" to "Google Messages (RCS)", "hub" to "Orbit (SMS/MMS)"), if (hub) "hub" else "google") { v ->
         if (v == "hub" && !hub) {
             val rm = ctx.getSystemService(RoleManager::class.java)
             if (rm.isRoleAvailable(RoleManager.ROLE_SMS)) role.launch(rm.createRequestRoleIntent(RoleManager.ROLE_SMS))
@@ -407,9 +200,7 @@ fun ModeSwitch() {
             runCatching { ctx.startActivity(Intent(AndroidSettings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         }
     }
-    Text(if (hub) "Orbit sends and receives everything itself. No RCS (typing dots, read receipts, RCS reactions). To go back, pick Google Messages as your SMS app on the next screen."
-        else "Google Messages stays your texting app and handles RCS in the background. Orbit sends through it so nothing looks different to anyone.",
-        Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 // ---------------- Updates ----------------
@@ -420,26 +211,28 @@ fun UpdateCard() {
     val scope = rememberCoroutineScope()
     val st by Updater.state.collectAsState()
     val s by Hub.settings.flow.collectAsState()
-    SettingRow("Version", "Build ${BuildConfig.VERSION_CODE}" + when {
-        st.checking -> " · checking…"
-        st.available -> " · build ${st.latest} is ready"
-        st.latest > 0 -> " · newest build"
-        else -> ""
-    })
-    if (st.progress in 0f..0.999f) LinearProgressIndicator({ st.progress }, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
-    if (st.error.isNotBlank()) Text(st.error, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
-    if (st.note.isNotBlank()) Text(st.note, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.primary)
-    Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton({ scope.launch {
-            val r = Updater.check(force = true)
-            if (r.error.isBlank() && !r.available && r.latest > 0) Hub.banner.value = "You're on the newest build"
-        } }, enabled = !st.checking) { Text(if (st.checking) "Checking…" else "Check now") }
-        if (st.available) Button({
-            if (!Updater.canInstall(ctx)) ctx.startActivity(Updater.allowInstallsIntent(ctx))
-            else Hub.scope.launch { Updater.install(ctx) }
-        }) { Text("Update to build ${st.latest}") }
+    Section {
+        SettingRow("Version", "Build ${BuildConfig.VERSION_CODE}" + when {
+            st.checking -> " · checking…"
+            st.available -> " · build ${st.latest} is ready"
+            st.latest > 0 -> " · newest build"
+            else -> ""
+        })
+        if (st.progress in 0f..0.999f) LinearProgressIndicator({ st.progress }, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+        if (st.error.isNotBlank()) Text(st.error, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
+        if (st.note.isNotBlank()) Text(st.note, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.primary)
+        Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton({ scope.launch {
+                val r = Updater.check(force = true)
+                if (r.error.isBlank() && !r.available && r.latest > 0) Hub.banner.value = "You're on the newest build"
+            } }, enabled = !st.checking) { Text(if (st.checking) "Checking…" else "Check now") }
+            if (st.available) Button({
+                if (!Updater.canInstall(ctx)) ctx.startActivity(Updater.allowInstallsIntent(ctx))
+                else Hub.scope.launch { Updater.install(ctx) }
+            }) { Text("Update to build ${st.latest}") }
+        }
+        SwitchRow("Check automatically", "Each time you open Orbit", s.autoUpdate) { v -> upd { it.copy(autoUpdate = v) } }
     }
-    SwitchRow("Check for updates automatically", null, s.autoUpdate) { v -> upd { it.copy(autoUpdate = v) } }
 }
 
 /** Banner at the top of the inbox when a new build is out. */
@@ -479,10 +272,6 @@ fun DeveloperPage() {
     SettingRow("Mock location", if (mock.active) "On: ${mock.item?.name.orEmpty()}" else "Fake GPS: single points, routes on real roads, favorites, schedules",
         androidx.compose.material.icons.Icons.Default.LocationOn, onClick = { Nav.go(Screen.MockLocation) })
 
-    SectionTitle("Updates")
-    SettingRow("Update history", "Every update so far, with patch notes", androidx.compose.material.icons.Icons.Default.History,
-        onClick = { Nav.go(Screen.SettingsPage("updatehistory")) })
-
     SectionTitle("Self-test")
     Text("Checks every feature it safely can. Nothing is sent to anyone. The report never includes what your messages say.",
         Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -492,7 +281,7 @@ fun DeveloperPage() {
             checks = Diagnostics.run(ctx) { progress = it }
             rebuild(); running = false; Haptics.confirm(view)
         }
-    }, Modifier.fillMaxWidth().padding(16.dp), enabled = !running) { Text(if (running) "Testing…" else "Run full self-test") }
+    }, Modifier.fillMaxWidth().settingAnchor("Run full self-test").padding(16.dp), enabled = !running) { Text(if (running) "Testing…" else "Run full self-test") }
     if (running) Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp); Spacer(Modifier.size(8.dp))
         Text(progress, style = MaterialTheme.typography.bodySmall)
@@ -528,8 +317,7 @@ fun DeveloperPage() {
     SettingRow("Test vibration") { TextButton({ val old = Hub.settings.value.haptics; upd { it.copy(haptics = true) }; Haptics.confirm(view); upd { it.copy(haptics = old) }; extra += "Vibration: fired"; rebuild() }) { Text("Run") } }
     SettingRow("Test send sound") { TextButton({ val old = Hub.settings.value.sendSound; upd { it.copy(sendSound = true) }; SendSound.play(); upd { it.copy(sendSound = old) }; extra += "Send sound: played"; rebuild() }) { Text("Run") } }
     SettingRow("Test screen effects") { TextButton({ Effects.current.value = Effect.FIREWORKS; extra += "Effects: fireworks shown"; rebuild() }) { Text("Run") } }
-    SettingRow("Re-run setup wizard") { TextButton({ Nav.go(Screen.Setup) }) { Text("Open") } }
-
+    
     SectionTitle("Activity log")
     SettingRow("Download activity log", "${HubLog.snapshot().size} lines: what the RCS sender saw and did, errors") {
         TextButton({ report = Diagnostics.report(checks, extra); save.launch("contacthub-log.txt") }) { Text("Save") }
@@ -692,7 +480,7 @@ fun LicensesPage() {
 
 // ---------------- Update history ----------------
 
-/** Settings → Developer → Update history: every build, newest first, with patch notes. */
+/** Settings → Updates → Update history: every build, newest first, with patch notes. */
 @Composable
 fun UpdateHistoryPage() {
     val ctx = LocalContext.current

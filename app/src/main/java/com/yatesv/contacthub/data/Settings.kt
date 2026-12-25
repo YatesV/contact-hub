@@ -12,6 +12,8 @@ data class Settings(
     val darkMode: String = "system",        // system, light, dark, amoled
     val dynamicColor: Boolean = true,
     val accent: Int = 0xFF3D7BFF.toInt(),
+    /** Accent color you picked on top of a built-in style; 0 = the style's own. ([accent] is for the Custom style.) */
+    val styleAccent: Int = 0,
     val sentColor: Int = 0,                 // 0 = from preset
     val recvColor: Int = 0,
     val sentText: Int = 0,
@@ -78,7 +80,18 @@ data class Settings(
     val lastBackup: Long = 0,
 
     // Motion & feel
-    val motion: String = "ios",             // ios, bouncy, smooth, snappy, custom (spring), curve (your own curve), off
+    val motion: String = "ios",             // ios, bouncy, smooth, snappy, fluid, playful, custom (your own spring), curve (your own curve), off
+    val motionLast: String = "ios",         // the style to go back to when animations are switched back on
+    val motionSpeed: Float = 1f,            // 2 = twice as fast
+    /** Parts of the app with their own feel: {"bubbles":{"style":"bouncy","speed":1.2,...}}. See Motion.Cat. */
+    val motionParts: String = "{}",
+    /** Whole animation setups you saved: [{"name":..., + every key in MotionSetup.keys}] */
+    val motionSetups: String = "[]",
+    val tabAnim: String = "glide",          // glide, push, fade
+    val bubbleAnim: String = "rise",        // rise, pop, slide, fade
+    val menuBlur: Float = 0.85f,            // how much the screen behind a menu blurs and shrinks
+    val pressDepth: Float = 1f,             // how far buttons shrink when pressed (0 = not at all)
+    val highRefresh: Boolean = true,        // ask the screen for its fastest refresh rate
     val curvePoints: String = "0.25,0.1;0.45,0.85;0.7,1.04",  // dots you placed on the curve editor (x,y;x,y)
     val curveDuration: Int = 420,
     /** Per-category curve overrides: {"pages":{"p":"x,y;...","d":420}, ...}. Missing = uses the "All" curve. */
@@ -88,7 +101,7 @@ data class Settings(
     val curveSnap: Boolean = false,
     val springDamping: Float = 0.86f,       // used when motion = custom
     val springStiffness: Float = 380f,
-    val transition: String = "fold",         // fold, slide, fade, zoom
+    val transition: String = "fold",         // fold, slide, cards, lift, up, zoom, fade
     /** Fold transition strength, 0 = subtle, 1 = dramatic. */
     val foldIntensity: Float = 0.85f,
     /** How far flings carry when scrolling: 1 = normal, higher = faster. */
@@ -112,7 +125,7 @@ data class Settings(
     val designVersion: Int = 0,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
-        put("preset", preset); put("darkMode", darkMode); put("dynamicColor", dynamicColor); put("accent", accent)
+        put("preset", preset); put("darkMode", darkMode); put("dynamicColor", dynamicColor); put("accent", accent); put("styleAccent", styleAccent)
         put("sentColor", sentColor); put("recvColor", recvColor); put("sentText", sentText); put("recvText", recvText)
         put("bubbleShape", bubbleShape); put("bubbleRadius", bubbleRadius); put("font", font); put("fontScale", fontScale.toDouble())
         put("listDensity", listDensity); put("avatarShape", avatarShape); put("showAvatars", showAvatars)
@@ -127,7 +140,9 @@ data class Settings(
         put("hidePreviews", hidePreviews); put("l360Token", l360Token); put("l360RefreshMin", l360RefreshMin)
         put("l360Enabled", l360Enabled); put("mapboxToken", mapboxToken); put("smartReplies", smartReplies); put("aiProvider", aiProvider); put("aiKey", aiKey); put("aiModel", aiModel)
         put("translateTo", translateTo); put("birthdayReminders", birthdayReminders); put("panicShake", panicShake); put("mockMapStyle", mockMapStyle); put("backupDaily", backupDaily); put("lastBackup", lastBackup); put("onboarded", onboarded)
-        put("motion", motion); put("springDamping", springDamping.toDouble()); put("springStiffness", springStiffness.toDouble())
+        put("motion", motion); put("motionLast", motionLast); put("motionSpeed", motionSpeed.toDouble()); put("motionParts", motionParts); put("motionSetups", motionSetups)
+        put("tabAnim", tabAnim); put("bubbleAnim", bubbleAnim); put("menuBlur", menuBlur.toDouble()); put("pressDepth", pressDepth.toDouble()); put("highRefresh", highRefresh)
+        put("springDamping", springDamping.toDouble()); put("springStiffness", springStiffness.toDouble())
         put("curvePoints", curvePoints); put("curveDuration", curveDuration); put("transition", transition); put("foldIntensity", foldIntensity.toDouble()); put("scrollSpeed", scrollSpeed.toDouble()); put("menuStyle", menuStyle); put("haptics", haptics); put("screenEffects", screenEffects)
         put("sendSound", sendSound); put("keyboardDrag", keyboardDrag); put("animatedReactions", animatedReactions); put("driveUri", driveUri)
         put("autoUpdate", autoUpdate); put("lastUpdateCheck", lastUpdateCheck); put("setupVersion", setupVersion); put("designVersion", designVersion)
@@ -138,7 +153,7 @@ data class Settings(
             val d = Settings()
             return Settings(
                 preset = j.optString("preset", d.preset), darkMode = j.optString("darkMode", d.darkMode),
-                dynamicColor = j.optBoolean("dynamicColor", d.dynamicColor), accent = j.optInt("accent", d.accent),
+                dynamicColor = j.optBoolean("dynamicColor", d.dynamicColor), accent = j.optInt("accent", d.accent), styleAccent = j.optInt("styleAccent", 0),
                 sentColor = j.optInt("sentColor", 0), recvColor = j.optInt("recvColor", 0),
                 sentText = j.optInt("sentText", 0), recvText = j.optInt("recvText", 0),
                 bubbleShape = j.optString("bubbleShape", d.bubbleShape), bubbleRadius = j.optInt("bubbleRadius", d.bubbleRadius),
@@ -165,7 +180,11 @@ data class Settings(
                 translateTo = j.optString("translateTo", ""), birthdayReminders = j.optBoolean("birthdayReminders", true), panicShake = j.optBoolean("panicShake", false), mockMapStyle = j.optString("mockMapStyle", "streets"),
                 backupDaily = j.optBoolean("backupDaily", true), lastBackup = j.optLong("lastBackup", 0),
                 onboarded = j.optBoolean("onboarded", false),
-                motion = j.optString("motion", d.motion), springDamping = j.optDouble("springDamping", 0.86).toFloat(),
+                motion = j.optString("motion", d.motion), motionLast = j.optString("motionLast", d.motionLast),
+                motionSpeed = j.optDouble("motionSpeed", 1.0).toFloat(), motionParts = j.optString("motionParts", d.motionParts), motionSetups = j.optString("motionSetups", d.motionSetups),
+                tabAnim = j.optString("tabAnim", d.tabAnim), bubbleAnim = j.optString("bubbleAnim", d.bubbleAnim),
+                menuBlur = j.optDouble("menuBlur", d.menuBlur.toDouble()).toFloat(), pressDepth = j.optDouble("pressDepth", 1.0).toFloat(), highRefresh = j.optBoolean("highRefresh", true),
+                springDamping = j.optDouble("springDamping", 0.86).toFloat(),
                 springStiffness = j.optDouble("springStiffness", 380.0).toFloat(), transition = j.optString("transition", d.transition),
                 foldIntensity = j.optDouble("foldIntensity", d.foldIntensity.toDouble()).toFloat(),
                 scrollSpeed = j.optDouble("scrollSpeed", d.scrollSpeed.toDouble()).toFloat(),
@@ -180,18 +199,32 @@ data class Settings(
     }
 }
 
+/** Brings settings saved by an older build (or restored from an old backup) up to date. */
+fun Settings.migrated(): Settings {
+    var s = this
+    // One-time move to the new default look for people who never picked a style
+    if (s.designVersion < 1) s = s.copy(designVersion = 1, preset = if (s.preset == "google" && s.sentColor == 0 && s.recvColor == 0) "hub" else s.preset)
+    // One-time move to the new Fold transition for anyone still on the old default slide
+    if (s.designVersion < 2) s = s.copy(designVersion = 2, transition = if (s.transition == "slide") "fold" else s.transition)
+    // Fold is now dramatic by default; bump anyone still on the old subtle default
+    if (s.designVersion < 3) s = s.copy(designVersion = 3, foldIntensity = if (s.foldIntensity == 0.35f) 0.85f else s.foldIntensity)
+    // Curves you drew for one part of the app become that part's own style. (They only ever applied with "My curve" on.)
+    // The blur behind menus used to follow the Fold slider; it starts from the same place.
+    if (s.designVersion < 4) s = s.copy(designVersion = 4, menuBlur = s.foldIntensity,
+        motionParts = if (s.motion == "curve" && s.motionParts == "{}") partsFromCurves(s.curveOverrides) else s.motionParts,
+        motionLast = if (s.motion == "off") s.motionLast else s.motion)
+    return s
+}
+
+private fun partsFromCurves(old: String): String = runCatching {
+    val from = JSONObject(old); val to = JSONObject()
+    from.keys().forEach { k -> from.optJSONObject(k)?.let { c -> to.put(k, JSONObject().put("style", "curve").put("p", c.optString("p")).put("d", c.optInt("d", 420))) } }
+    to.toString()
+}.getOrDefault("{}")
+
 class SettingsStore(ctx: Context) {
     private val prefs = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
-    private val _flow = MutableStateFlow(load().let { s0 ->
-        var s = s0
-        // One-time move to the new default look for people who never picked a style
-        if (s.designVersion < 1) s = s.copy(designVersion = 1, preset = if (s.preset == "google" && s.sentColor == 0 && s.recvColor == 0) "hub" else s.preset)
-        // One-time move to the new Fold transition for anyone still on the old default slide
-        if (s.designVersion < 2) s = s.copy(designVersion = 2, transition = if (s.transition == "slide") "fold" else s.transition)
-        // Fold is now dramatic by default; bump anyone still on the old subtle default
-        if (s.designVersion < 3) s = s.copy(designVersion = 3, foldIntensity = if (s.foldIntensity == 0.35f) 0.85f else s.foldIntensity)
-        s
-    })
+    private val _flow = MutableStateFlow(load().migrated())
     val flow: StateFlow<Settings> = _flow
     val value: Settings get() = _flow.value
 

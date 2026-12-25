@@ -159,22 +159,26 @@ fun AiPage() {
     var provider by remember { mutableStateOf(if (s.aiProvider == "off") "xai" else s.aiProvider) }
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    SwitchRow("Smart replies", "Reply suggestions above the keyboard and in notifications (also on your watch)", s.smartReplies) { v ->
-        if (v) com.yatesv.contacthub.engine.Ai.resetSmartReply()   // give the on-device engine another chance when turned back on
-        Hub.settings.update { it.copy(smartReplies = v) }
+    var autoText by remember { mutableStateOf(s.autoReplyText) }
+    Section("Replying for you", "Auto-reply is also on the Quick Settings tile and widget. At most once every 15 minutes per person, 1-on-1 chats only.") {
+        SwitchRow("Auto-reply", null, s.autoReplyOn) { v -> Hub.settings.update { it.copy(autoReplyOn = v) }; HubWidget.refresh(Hub.app) }
+        OutlinedTextField(autoText, { autoText = it; Hub.settings.update { st -> st.copy(autoReplyText = it) } }, Modifier.fillMaxWidth().settingAnchor("Auto-reply message").padding(horizontal = 16.dp, vertical = 6.dp),
+            label = { Text("Auto-reply message") }, minLines = 2)
+        PageRow("Arrival texts", subtitle = "Text someone when you get somewhere") { Nav.go(Screen.SettingsPage("arrivals")) }
     }
-    SwitchRow("Birthday reminders", "A notification at 9 AM with a one-tap birthday text", s.birthdayReminders) { v -> Hub.settings.update { it.copy(birthdayReminders = v) } }
-    ChoiceRow("Translate messages into", listOf("" to "Phone language", "en" to "English", "es" to "Spanish", "fr" to "French", "de" to "German", "pt" to "Portuguese", "vi" to "Vietnamese", "zh" to "Chinese"),
-        s.translateTo) { v -> Hub.settings.update { it.copy(translateTo = v) } }
-    Text("Translation and smart replies run on your phone. Each language downloads once (about 30 MB).",
-        Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-    SectionTitle("AI key (optional)")
-    Text("Add a Grok (xAI) or OpenAI key to make smart replies sound like you and to get AI-written \"Catch me up\" summaries. " +
-        "With a key, the messages you're replying to or summarizing are sent to that company. Without one, everything stays on your phone. You pay the provider for what you use (usually cents a month).",
-        Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Section("Helpers", "Translation and smart replies run on your phone. Each language downloads once (about 30 MB).") {
+        SwitchRow("Smart replies", "Suggestions above the keyboard, in notifications and on your watch", s.smartReplies) { v ->
+            if (v) com.yatesv.contacthub.engine.Ai.resetSmartReply()   // give the on-device engine another chance when turned back on
+            Hub.settings.update { it.copy(smartReplies = v) }
+        }
+        ChoiceRow("Translate messages into", listOf("" to "Phone language", "en" to "English", "es" to "Spanish", "fr" to "French", "de" to "German", "pt" to "Portuguese", "vi" to "Vietnamese", "zh" to "Chinese"),
+            s.translateTo) { v -> Hub.settings.update { it.copy(translateTo = v) } }
+        SwitchRow("Birthday reminders", "At 9 AM, with a one-tap birthday text", s.birthdayReminders) { v -> Hub.settings.update { it.copy(birthdayReminders = v) } }
+    }
+    Section("AI key (optional)", "Makes smart replies sound like you, and writes your \"Catch me up\" summaries. With a key, the messages you're replying to or summarizing are sent to that company. " +
+        "Without one, everything stays on your phone. You pay the provider for what you use (usually cents a month).") {
     ChoiceRow("Provider", listOf("xai" to "Grok (xAI)", "openai" to "OpenAI"), provider) { provider = it }
-    OutlinedTextField(key, { key = it.trim() }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), label = { Text("API key") },
+    OutlinedTextField(key, { key = it.trim() }, Modifier.fillMaxWidth().settingAnchor("AI key").padding(horizontal = 16.dp, vertical = 6.dp), label = { Text("API key") },
         singleLine = true, visualTransformation = PasswordVisualTransformation())
     Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button({
@@ -192,6 +196,7 @@ fun AiPage() {
         color = if (status.startsWith("✓") || status.startsWith("AI key removed")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
     if (s.aiProvider != "off" && status.isBlank()) Text("Using ${if (s.aiProvider == "openai") "OpenAI" else "Grok"} · ${s.aiModel.ifBlank { "auto" }}",
         Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
+    }
 }
 
 // ---------------- Smart replies (#1) ----------------
@@ -251,7 +256,7 @@ fun CatchUpSheet(msgs: List<Msg>, isGroup: Boolean, chatName: String, onDone: ()
                     CatchUp.summarize(recent.map { CatchUp.Line(who(it), it.body) }, s.myName).forEach { line ->
                         Text(line, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 4.dp))
                     }
-                    if (!Ai.hasKey) Text("Add an AI key in Settings → AI & smart replies for a written summary.", style = MaterialTheme.typography.bodySmall,
+                    if (!Ai.hasKey) Text("Add an AI key in Settings → Auto-reply & AI for a written summary.", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
                 }
             }
@@ -669,7 +674,7 @@ fun ReportDialog(r: com.yatesv.contacthub.engine.CrashLog.Report, more: Int = 0,
     )
 }
 
-/** Settings → Crash & bug reports: every report Orbit has saved. */
+/** Settings → Help & developer → Crash & bug reports: every report Orbit has saved. */
 @Composable
 fun ReportsPage() {
     val ctx = LocalContext.current

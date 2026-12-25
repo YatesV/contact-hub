@@ -119,7 +119,7 @@ fun TrayButton(tray: TrayState, onOpen: () -> Unit = {}) {
     val keyboard = LocalSoftwareKeyboardController.current
     val density = LocalDensity.current
     val ime = WindowInsets.ime
-    val turn by animateFloatAsState(if (tray.open) 45f else 0f, Motion.popSpec(), label = "plus")
+    val turn by animateFloatAsState(if (tray.open) 45f else 0f, Motion.popSpec(Motion.Cat.MENUS), label = "plus")
     IconButton({
         Haptics.tap(view)
         if (tray.open) tray.close()
@@ -178,8 +178,8 @@ fun ChatTray(tray: TrayState, items: List<TrayItem>) {
 private fun TrayTile(item: TrayItem, index: Int) {
     val view = LocalView.current
     val src = remember { MutableInteractionSource() }
-    val pop = remember { Animatable(if (Motion.enabled()) 0f else 1f) }
-    LaunchedEffect(Unit) { if (pop.value < 1f) { delay(index * 22L); pop.animateTo(1f, Motion.popSpec()) } }
+    val pop = remember { Animatable(if (Motion.on(Motion.Cat.MENUS)) 0f else 1f) }
+    LaunchedEffect(Unit) { if (pop.value < 1f) { delay(Motion.ms(index * 22, Motion.Cat.MENUS).toLong()); pop.animateTo(1f, Motion.popSpec(Motion.Cat.MENUS)) } }
     Column(
         Modifier.graphicsLayer { val v = pop.value; scaleX = 0.6f + 0.4f * v; scaleY = 0.6f + 0.4f * v; alpha = v.coerceIn(0f, 1f) }
             .pressScale(src, 0.92f).clip(RoundedCornerShape(18.dp)).clickable(src, null) { Haptics.tap(view); item.onClick() }.padding(4.dp),

@@ -123,21 +123,23 @@ fun HubTheme(content: @Composable () -> Unit) {
     val dark = when (s.darkMode) { "light" -> false; "dark", "amoled" -> true; else -> systemDark }
     val ctx = LocalContext.current
     val p = presets[s.preset] ?: presets.getValue("google")
-    val accent = Color(if (s.preset == "custom" || p.accent == 0L) s.accent.toLong() and 0xFFFFFFFFL else p.accent)
+    val picked = if (s.preset == "custom" || s.preset == "google") 0 else s.styleAccent
+    val accent = Color(if (s.preset == "custom" || p.accent == 0L) s.accent.toLong() and 0xFFFFFFFFL else if (picked != 0) picked.toLong() and 0xFFFFFFFFL else p.accent)
+    val onAccent = if (picked != 0) onColor(accent) else Color.White
 
     val useDynamic = s.dynamicColor && p.dynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val neutral = s.preset == "hub" || s.preset == "imessage"
     var scheme: ColorScheme = when {
         // Calm, neutral greys with one accent: content first, color only where it means something
         neutral && dark -> darkColorScheme(
-            primary = accent, onPrimary = Color.White, primaryContainer = accent.copy(alpha = 0.22f).compositeOverDark(), onPrimaryContainer = Color.White,
+            primary = accent, onPrimary = onAccent, primaryContainer = accent.copy(alpha = 0.22f).compositeOverDark(), onPrimaryContainer = Color.White,
             secondary = accent, background = Color.Black, onBackground = Color(0xFFF2F2F7), surface = Color.Black, onSurface = Color(0xFFF2F2F7),
             surfaceVariant = Color(0xFF2C2C2E), onSurfaceVariant = Color(0xFF98989F), surfaceContainerLowest = Color.Black,
             surfaceContainerLow = Color(0xFF111113), surfaceContainer = Color(0xFF1C1C1E), surfaceContainerHigh = Color(0xFF2C2C2E),
             surfaceContainerHighest = Color(0xFF3A3A3C), outline = Color(0xFF545458), outlineVariant = Color(0xFF38383A),
             tertiaryContainer = Color(0xFF2C2C2E), onTertiaryContainer = Color(0xFFF2F2F7), error = Color(0xFFFF453A))
         neutral -> lightColorScheme(
-            primary = accent, onPrimary = Color.White, primaryContainer = accent.copy(alpha = 0.14f).compositeOverLight(), onPrimaryContainer = Color(0xFF0B1A33),
+            primary = accent, onPrimary = onAccent, primaryContainer = accent.copy(alpha = 0.14f).compositeOverLight(), onPrimaryContainer = Color(0xFF0B1A33),
             secondary = accent, background = Color.White, onBackground = Color(0xFF111114), surface = Color.White, onSurface = Color(0xFF111114),
             surfaceVariant = Color(0xFFE9E9EB), onSurfaceVariant = Color(0xFF6C6C70), surfaceContainerLowest = Color.White,
             surfaceContainerLow = Color(0xFFF7F7FA), surfaceContainer = Color(0xFFF2F2F7), surfaceContainerHigh = Color(0xFFE9E9EE),
@@ -158,7 +160,9 @@ fun HubTheme(content: @Composable () -> Unit) {
         (if (dark) darkV else light) != 0L -> Color(if (dark) darkV else light)
         else -> fallback
     }
-    val sent = pick(s.sentColor, p.sentL, p.sentD, if (s.preset == "custom") accent else scheme.primaryContainer)
+    // In the styles where your bubbles are the accent color, they follow the one you picked
+    val sent = if (picked != 0 && neutral && s.sentColor == 0) accent
+        else pick(s.sentColor, p.sentL, p.sentD, if (s.preset == "custom") accent else scheme.primaryContainer)
     val recv = pick(s.recvColor, p.recvL, p.recvD, scheme.surfaceVariant)
     val style = ChatStyle(
         sent = sent,

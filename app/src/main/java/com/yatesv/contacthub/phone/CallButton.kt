@@ -95,7 +95,7 @@ internal class AnswerSwipe(private val scope: CoroutineScope) {
         job?.cancel()
         job = scope.launch {
             animate(pos, -0.28f, animationSpec = tween(140)) { v, _ -> pos = v }
-            animate(pos, 0f, animationSpec = Motion.popSpec()) { v, _ -> pos = v }
+            animate(pos, 0f, animationSpec = Motion.popSpec(Motion.Cat.CALLS)) { v, _ -> pos = v }
         }
     }
 
@@ -103,7 +103,7 @@ internal class AnswerSwipe(private val scope: CoroutineScope) {
 
     private fun settle(to: Float) {
         job?.cancel()
-        job = scope.launch { animate(pos, to, animationSpec = Motion.spec()) { v, _ -> pos = v } }
+        job = scope.launch { animate(pos, to, animationSpec = Motion.spec(Motion.Cat.CALLS)) { v, _ -> pos = v } }
     }
 
     companion object {
@@ -131,11 +131,11 @@ internal fun CallButton(ringing: Boolean, ended: Boolean, swipe: AnswerSwipe, on
     val view = LocalView.current
     val density = LocalDensity.current
     val reach = with(density) { Reach.toPx() }
-    val lift by animateDpAsState(if (ringing) RingLift else 0.dp, Motion.spec(), label = "lift")
-    val end by animateFloatAsState(if (ringing) 0f else 1f, Motion.spec(), label = "end")
-    val gone by animateFloatAsState(if (ended) 0f else 1f, Motion.spec(), label = "gone")
+    val lift by animateDpAsState(if (ringing) RingLift else 0.dp, Motion.spec(Motion.Cat.CALLS), label = "lift")
+    val end by animateFloatAsState(if (ringing) 0f else 1f, Motion.spec(Motion.Cat.CALLS), label = "end")
+    val gone by animateFloatAsState(if (ended) 0f else 1f, Motion.spec(Motion.Cat.CALLS), label = "gone")
     // Breathes up and down until you touch it
-    val bob by if (ringing && Motion.enabled()) rememberInfiniteTransition(label = "bob")
+    val bob by if (ringing && Motion.on(Motion.Cat.CALLS)) rememberInfiniteTransition(label = "bob")
         .animateFloat(0f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "bob") else remember { mutableStateOf(0f) }
     LaunchedEffect(ringing) { if (!ringing) swipe.reset() }
     val armed = if (!ringing) 0 else if (swipe.pos <= -AnswerSwipe.ARM) -1 else if (swipe.pos >= AnswerSwipe.ARM) 1 else 0
@@ -170,7 +170,7 @@ internal fun CallButton(ringing: Boolean, ended: Boolean, swipe: AnswerSwipe, on
 @Composable
 internal fun SwipeHint(label: String, up: Boolean, swipe: AnswerSwipe, modifier: Modifier = Modifier) {
     val toward = if (up) -swipe.pos else swipe.pos
-    val flow by if (Motion.enabled()) rememberInfiniteTransition(label = "flow")
+    val flow by if (Motion.on(Motion.Cat.CALLS)) rememberInfiniteTransition(label = "flow")
         .animateFloat(0f, 1f, infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "flow") else remember { mutableStateOf(0.5f) }
     val text = @Composable {
         Text(label, color = Color.White, fontSize = 14.sp, fontWeight = if (toward >= AnswerSwipe.ARM) FontWeight.Bold else FontWeight.Medium, maxLines = 1)

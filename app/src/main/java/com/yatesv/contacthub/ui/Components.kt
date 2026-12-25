@@ -54,9 +54,9 @@ fun Avatar(name: String, photo: String?, size: Dp = 48.dp, group: Boolean = fals
     val shape = avatarShape(Hub.settings.value.avatarShape)
     val sharedScope = LocalSharedScope.current
     val screenScope = LocalScreenScope.current
-    val sharedMod = if (sharedKey != null && sharedScope != null && screenScope != null && Motion.enabled()) with(sharedScope) {
+    val sharedMod = if (sharedKey != null && sharedScope != null && screenScope != null && Motion.on(Motion.Cat.PHOTOS)) with(sharedScope) {
         Modifier.sharedElement(rememberSharedContentState("avatar:$sharedKey"), screenScope,
-            boundsTransform = { _, _ -> Motion.spec() })
+            boundsTransform = { _, _ -> Motion.spec(Motion.Cat.PHOTOS) })
     } else Modifier
     val initials = name.split(' ', ',').filter { it.isNotBlank() && it.first().isLetter() }.take(2).joinToString("") { it.first().uppercase() }
     Box(
@@ -86,15 +86,15 @@ fun HubCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
 fun SettingRow(title: String, subtitle: String? = null, icon: ImageVector? = null, onClick: (() -> Unit)? = null,
                trailing: @Composable (() -> Unit)? = null) {
     Row(
-        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().settingAnchor(title).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) { Icon(icon, null, tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(16.dp)) }
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).padding(end = if (trailing != null) 12.dp else 0.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             if (!subtitle.isNullOrBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 6, overflow = TextOverflow.Ellipsis)
         }
         trailing?.invoke()
     }
@@ -106,45 +106,32 @@ fun SwitchRow(title: String, subtitle: String? = null, checked: Boolean, icon: I
 
 @Composable
 fun SliderRow(title: String, value: Float, range: ClosedFloatingPointRange<Float>, label: String, steps: Int = 0, onChange: (Float) -> Unit) {
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-        Row { Text(title, Modifier.weight(1f)); Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        Slider(value, onChange, valueRange = range, steps = steps)
+    Column(Modifier.fillMaxWidth().settingAnchor(title).padding(start = 16.dp, end = 16.dp, top = 10.dp)) {
+        Row { Text(title, Modifier.weight(1f).padding(end = 10.dp), style = MaterialTheme.typography.bodyLarge); Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Slider(value.coerceIn(range), onChange, valueRange = range, steps = steps,
+            colors = androidx.compose.material3.SliderDefaults.colors(inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest))
     }
 }
 
-/** Row of choice chips for a setting with a few options. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun ChoiceRow(title: String, options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Text(title, style = MaterialTheme.typography.bodyLarge)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-            options.forEach { (value, label) ->
-                androidx.compose.material3.FilterChip(selected == value, { onSelect(value) }, { Text(label) })
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
+/** A color setting with its palette always showing (used in pop-ups; settings pages use [ColorPickRow]). */
 @Composable
 fun ColorRow(title: String, selected: Int, allowAuto: Boolean = true, onSelect: (Int) -> Unit) {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
         Text(title, style = MaterialTheme.typography.bodyLarge)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(top = 8.dp)) {
-            if (allowAuto) {
-                Box(Modifier.size(34.dp).clip(CircleShape).border(2.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                    .clickable { onSelect(0) }, contentAlignment = Alignment.Center) {
-                    Text(if (selected == 0) "✓" else "A", fontSize = 12.sp)
-                }
-            }
-            palette.forEach { c ->
-                Box(Modifier.size(34.dp).clip(CircleShape).background(Color(c.toLong() and 0xFFFFFFFFL))
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape).clickable { onSelect(c) },
-                    contentAlignment = Alignment.Center) {
-                    if (selected == c) Icon(Icons.Default.Check, null, tint = onColor(Color(c.toLong() and 0xFFFFFFFFL)), modifier = Modifier.size(18.dp))
-                }
+        Swatches(selected, allowAuto, Modifier.padding(top = 8.dp), onSelect)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun Swatches(selected: Int, allowAuto: Boolean, modifier: Modifier = Modifier, onSelect: (Int) -> Unit) {
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (allowAuto) Box(Modifier.size(34.dp).clip(CircleShape).border(2.dp, MaterialTheme.colorScheme.outline, CircleShape)
+            .clickable(onClickLabel = "Automatic") { onSelect(0) }, contentAlignment = Alignment.Center) { Text(if (selected == 0) "✓" else "A", fontSize = 12.sp) }
+        palette.forEach { c ->
+            Box(Modifier.size(34.dp).clip(CircleShape).background(Color(c.toLong() and 0xFFFFFFFFL))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape).clickable { onSelect(c) }, contentAlignment = Alignment.Center) {
+                if (selected == c) Icon(Icons.Default.Check, null, tint = onColor(Color(c.toLong() and 0xFFFFFFFFL)), modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -194,8 +181,8 @@ fun fullTime(ms: Long): String = java.text.SimpleDateFormat("EEE, MMM d · h:mm 
 /** Rows slide and fade into place when the list changes (added, removed, reordered), using the app's motion curve. */
 @Composable
 fun androidx.compose.foundation.lazy.LazyItemScope.listItemMotion(): Modifier =
-    if (!Motion.enabled()) Modifier
-    else Modifier.animateItem(fadeInSpec = Motion.spec(), fadeOutSpec = Motion.spec(), placementSpec = Motion.spec(Motion.Cat.MENUS))
+    if (!Motion.on(Motion.Cat.LISTS)) Modifier
+    else Modifier.animateItem(fadeInSpec = Motion.spec(Motion.Cat.LISTS), fadeOutSpec = Motion.spec(Motion.Cat.LISTS), placementSpec = Motion.spec(Motion.Cat.LISTS))
 
 /** The same thing on two screens (search bar → search page): it morphs between them during the screen change. */
 @OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
@@ -203,7 +190,7 @@ fun androidx.compose.foundation.lazy.LazyItemScope.listItemMotion(): Modifier =
 fun Modifier.sharedBox(key: String): Modifier {
     val shared = LocalSharedScope.current
     val screen = LocalScreenScope.current
-    if (shared == null || screen == null || !Motion.enabled()) return this
+    if (shared == null || screen == null || !Motion.on(Motion.Cat.PAGES)) return this
     return with(shared) {
         this@sharedBox.sharedBounds(rememberSharedContentState(key), screen,
             boundsTransform = { _, _ -> Motion.spec(Motion.Cat.PAGES) },

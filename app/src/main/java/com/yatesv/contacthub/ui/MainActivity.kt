@@ -49,6 +49,9 @@ sealed class Screen {
     data object Tabs : Screen()
     data class Chat(val key: String) : Screen()
     data class Contact(val number: String) : Screen()
+    /** One part of a contact page, opened from its row: calls, photos, stats, memories, ideas, location */
+    data class ContactPart(val number: String, val part: String) : Screen()
+    data class Wrapped(val number: String, val year: Int) : Screen()
     data object NewChat : Screen()
     data object Search : Screen()
     data object Starred : Screen()
@@ -314,6 +317,8 @@ fun AppRoot() {
             Screen.Tabs -> Tabs()
             is Screen.Chat -> ChatScreen(top.key)
             is Screen.Contact -> ContactScreen(top.number)
+            is Screen.ContactPart -> ContactPartScreen(top.number, top.part)
+            is Screen.Wrapped -> WrappedScreen(top.number, top.year)
             Screen.NewChat -> NewChatScreen()
             Screen.Search -> SearchScreen()
             Screen.Starred -> StarredScreen()

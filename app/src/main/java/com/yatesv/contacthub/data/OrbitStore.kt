@@ -11,6 +11,8 @@ import java.util.TimeZone
 data class PinnedMsg(val msgKey: String, val body: String, val date: Long)
 data class ContactGroup(val id: String, val name: String, val color: Int, val soundUri: String, val members: List<String>)
 data class CallNote(val time: Long, val text: String)
+/** A gift or plan idea saved on a contact. [time] is when it was added (and its id). */
+data class Idea(val time: Long, val text: String, val done: Boolean = false)
 data class ArrivalRule(
     val id: String, val place: String, val lat: Double, val lng: Double, val radiusM: Int,
     /** Phone number to text */
@@ -128,6 +130,21 @@ class OrbitStore(ctx: Context) {
         put("notes", obj("notes").put(k, JSONArray().apply { keep.forEach { put(JSONObject().put("t", it.time).put("x", it.text)) } }))
     }
 
+    // ---------------- Gift & plan ideas ----------------
+    fun ideas(number: String): List<Idea> = obj("ideas").optJSONArray(Phone.norm(number))?.let { a ->
+        (0 until a.length()).map { a.getJSONObject(it).let { o -> Idea(o.getLong("t"), o.optString("x"), o.optBoolean("d")) } }
+    }.orEmpty()
+    @Synchronized private fun writeIdeas(number: String, list: List<Idea>) = put("ideas", obj("ideas").apply {
+        if (list.isEmpty()) remove(Phone.norm(number))
+        else put(Phone.norm(number), JSONArray().apply { list.forEach { put(JSONObject().put("t", it.time).put("x", it.text).put("d", it.done)) } })
+    })
+    @Synchronized fun addIdea(number: String, text: String) {
+        val now = ideas(number); val t = maxOf(System.currentTimeMillis(), (now.maxOfOrNull { it.time } ?: 0) + 1)
+        writeIdeas(number, now + Idea(t, text.trim()))
+    }
+    @Synchronized fun setIdeaDone(number: String, time: Long, done: Boolean) = writeIdeas(number, ideas(number).map { if (it.time == time) it.copy(done = done) else it })
+    @Synchronized fun deleteIdea(number: String, time: Long) = writeIdeas(number, ideas(number).filter { it.time != time })
+
     // ---------------- Spam ----------------
     fun spamList(): Set<String> = arr("spam").let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }
     fun isReportedSpam(number: String) = Phone.norm(number) in spamList()
@@ -189,12 +206,12 @@ class OrbitStore(ctx: Context) {
 
     /** For backups. */
     fun exportJson(): JSONObject = JSONObject().apply {
-        for (k in listOf("snooze", "pins", "repeat", "nudge", "notes", "hidden")) put(k, obj(k))
+        for (k in listOf("snooze", "pins", "repeat", "nudge", "notes", "hidden", "ideas")) put(k, obj(k))
         for (k in listOf("groups", "spam", "arrive")) put(k, arr(k))
     }
     fun importJson(j: JSONObject) {
         val e = prefs.edit()
-        for (k in listOf("snooze", "pins", "repeat", "nudge", "notes", "hidden", "groups", "spam", "arrive")) j.opt(k)?.let { e.putString(k, it.toString()) }
+        for (k in listOf("snooze", "pins", "repeat", "nudge", "notes", "hidden", "ideas", "groups", "spam", "arrive")) j.opt(k)?.let { e.putString(k, it.toString()) }
         e.apply(); bump()
     }
 }
@@ -253,6 +270,13 @@ object Birthdays {
         if (m == tm && d == td) return true
         val leap = c.getActualMaximum(Calendar.DAY_OF_YEAR) == 366
         return m == 2 && d == 29 && !leap && tm == 2 && td == 28
+    }
+
+    /** Whole days until the next one (0 = today), or null if the date can't be read. */
+    fun daysUntil(bday: String, now: Long = System.currentTimeMillis(), tz: TimeZone = TimeZone.getDefault()): Int? {
+        if (!Regex("(\\d{1,2})-(\\d{1,2})$").containsMatchIn(bday.trim())) return null
+        val c = Calendar.getInstance(tz).apply { timeInMillis = now; set(Calendar.HOUR_OF_DAY, 12) }
+        return (0..366).firstOrNull { val hit = isToday(bday, c.timeInMillis, tz); c.add(Calendar.DAY_OF_YEAR, 1); hit }
     }
 
     /** Age they're turning, if the year is known. */

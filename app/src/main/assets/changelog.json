@@ -3,6 +3,21 @@
   "updates": [
     {
       "build": "next",
+      "date": "2026-12-25T12:20",
+      "title": "New contact page, Wrapped & On this day",
+      "notes": [
+        "The contact page is laid out like Settings: grouped rows that already say what's inside, like the last call, how far away they are or how many photos. Tap one for everything",
+        "Wrapped: your year with that person, one card at a time. Total texts, top emoji, biggest month, late nights, who answers faster, calls and streaks. The last card can be shared as a picture, and it never mentions Orbit",
+        "On this day: what you two said on this date in past years, with photos. Tap a message to jump to it in the chat",
+        "Gift & plan ideas: write them down when they mention something. Orbit reminds you a week before their birthday",
+        "A birthday in the next two weeks shows at the top of the page",
+        "Tap the number under their name to copy it",
+        "Photos are sorted by month, and call history goes back further",
+        "Fixed: the birthday countdown was a day short"
+      ]
+    },
+    {
+      "build": 65,
       "date": "2026-12-25T11:45",
       "title": "Drafts, safer lock & locked backups",
       "notes": [

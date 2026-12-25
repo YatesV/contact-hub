@@ -81,7 +81,7 @@ class ScreensTest {
     @Test fun chat() { show { ChatScreen("3375550101") } }
     @Test fun groupChat() { show { ChatScreen("3375550101,3375550102") } }
     @Test fun rcsOnlyChat() { show { ChatScreen("g:Friends") } }
-    @Test fun contact() { show { ContactScreen("3375550101") }; rule.onNodeWithText("Socials").assertExists() }
+    @Test fun contact() { show { ContactScreen("3375550101") }; rule.onNodeWithText("Gift & plan ideas").assertExists() }
     @Test fun contacts() { show { ContactsScreen() }; rule.onNodeWithText("Contacts").assertExists() }
     @Test fun dialer() { show { DialerScreen() }; rule.onNodeWithText("Keypad").assertExists() }
     @Test fun dialerTabs() {

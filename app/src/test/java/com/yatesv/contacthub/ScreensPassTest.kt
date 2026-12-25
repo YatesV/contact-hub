@@ -284,10 +284,11 @@ class ScreensPassTest {
     }
 
     @Test fun emptyContactSectionsAreOneRowEach() {
-        app(Screen.Tabs, Screen.Contact("3375550177")); waitFor("Add a note")
-        listOf("Location", "Photos & videos", "Socials", "Recent calls", "Stats", "Notes", "Birthday", "Options").forEach { rule.onNodeWithText(it).assertExists() }
-        rule.onNodeWithText("Socials").performClick(); settle()
-        rule.onNodeWithText("Type or paste").assertExists()
+        app(Screen.Tabs, Screen.Contact("3375550177")); waitFor("Type or paste a username")
+        settle(600)
+        // Rows you can use are there even with nothing in them; ones about your history wait until there is some
+        listOf("Location", "Calls", "Photos & videos", "Birthday", "Gift & plan ideas", "Notes", "Options").forEach { rule.onNodeWithText(it).assertExists() }
+        listOf("Wrapped", "On this day", "Stats").forEach { assertFalse("$it has nothing to show yet", shown(it)) }
     }
 
     @Test fun contactsHaveLetterHeaders() {

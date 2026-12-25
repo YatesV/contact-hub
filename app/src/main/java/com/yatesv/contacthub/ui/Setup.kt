@@ -365,7 +365,7 @@ private fun Welcome(hubMode: Boolean, onMode: (Boolean) -> Unit) {
     ModeCard("Orbit mode", null,
         "Orbit is your texting app and does everything itself. Most reliable, but plain SMS/MMS only (no RCS).",
         hubMode) { onMode(true) }
-    Text("You can switch anytime in Settings → Messaging.", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall,
+    Text("You can switch anytime in Settings → Sending.", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
@@ -458,7 +458,7 @@ private fun DonePage() {
         "👤" to "Tap a name at the top of a chat to open their contact page.",
         "📸" to "On a contact page, tap Instagram, Snapchat or TikTok, then search their name to link them.",
         "↔️" to "Swipe chats left or right to archive or pin.",
-        "🧪" to "Something not working? Settings → Developer → Run full self-test, then send me the log.",
+        "🧪" to "Something not working? Settings → Help & developer → Developer → Run full self-test, then send me the log.",
     ).forEach { (e, t) ->
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(e, fontSize = 22.sp); Spacer(Modifier.width(12.dp)); Text(t, style = MaterialTheme.typography.bodyMedium)

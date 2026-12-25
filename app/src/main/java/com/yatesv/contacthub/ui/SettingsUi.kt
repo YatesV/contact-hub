@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -84,79 +85,49 @@ private fun set(block: (Settings) -> Settings) = Hub.settings.update(block)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsHome() {
-    val scroll = androidx.compose.material3.TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    Scaffold(
-        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
-        topBar = { androidx.compose.material3.LargeTopAppBar(title = { Text("Settings") }, scrollBehavior = scroll,
-            colors = androidx.compose.material3.TopAppBarDefaults.largeTopAppBarColors(containerColor = MaterialTheme.colorScheme.background,
-                scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f))) },
-    ) { pad ->
-        Column(Modifier.padding(pad).verticalScroll(rememberScrollState())) {
-            UpdateBanner()
-            SettingsGroup {
-                SettingRow("Setup wizard", "Step-by-step setup with pictures", Icons.Default.CheckCircle, onClick = { Nav.go(Screen.Setup) })
-                SettingRow("Permissions checklist", "See what's on and off", Icons.Default.Security, onClick = { Nav.go(Screen.SettingsPage("setup")) })
-            }
-            SettingsGroup {
-            SettingRow("Look & feel", "Theme, colors, fonts, bubbles, layout, wallpaper", Icons.Default.Palette, onClick = { Nav.go(Screen.SettingsPage("look")) })
-            SettingRow("Motion & feel", "Animation style with live graph, menus, vibration, effects", Icons.Default.Animation, onClick = { Nav.go(Screen.SettingsPage("motion")) })
-            }
-            SettingsGroup {
-            SettingRow("Messaging", "Texting mode, RCS, reactions, auto-reply, @mentions", Icons.AutoMirrored.Filled.Chat, onClick = { Nav.go(Screen.SettingsPage("messaging")) })
-            SettingRow("Notifications", "Previews, sounds, priority contacts", Icons.Default.Notifications, onClick = { Nav.go(Screen.SettingsPage("notifications")) })
-            SettingRow("Privacy & security", "App lock, hidden chats, blocked numbers", Icons.Default.Lock, onClick = { Nav.go(Screen.SettingsPage("privacy")) })
-            SettingRow("Life360", "Sign in, refresh rate", Icons.Default.LocationOn, onClick = { Nav.go(Screen.SettingsPage("life360")) })
-            SettingRow("AI & smart replies", "Reply suggestions, catch-up summaries, translation, birthdays", androidx.compose.material.icons.Icons.Default.AutoAwesome, onClick = { Nav.go(Screen.SettingsPage("ai")) })
-            SettingRow("Arrival texts", "Text someone automatically when you get somewhere", androidx.compose.material.icons.Icons.Default.Place, onClick = { Nav.go(Screen.SettingsPage("arrivals")) })
-            SettingRow("Text from your laptop", "Open Orbit in a browser on the same Wi-Fi", androidx.compose.material.icons.Icons.Default.Laptop, onClick = { Nav.go(Screen.SettingsPage("laptop")) })
-            SettingRow("Call recordings", "Where they're saved, play, save or share them", Icons.Default.Mic, onClick = { Nav.go(Screen.SettingsPage("recordings")) })
-            SettingRow("Backup", "Daily backup, Google Drive, export, restore", Icons.Default.Backup, onClick = { Nav.go(Screen.SettingsPage("backup")) })
-            }
-            SettingsGroup {
-                SettingRow("Privacy & data", "What's stored, what leaves your phone, delete everything", Icons.Default.Shield, onClick = { Nav.go(Screen.SettingsPage("privacydata")) })
-                SettingRow("Crash & bug reports", "Why Orbit crashed or hit a bug, with full reports to share", Icons.Default.BugReport, onClick = { Nav.go(Screen.SettingsPage("reports")) })
-                SettingRow("Developer", "Mock location, full self-test, activity log (.txt)", Icons.Default.BugReport, onClick = { Nav.go(Screen.SettingsPage("developer")) })
-                SettingRow("About & updates", "Build ${BuildConfig.VERSION_CODE}", Icons.Default.Info, onClick = { Nav.go(Screen.SettingsPage("about")) })
-                SettingRow("Open-source licenses", null, Icons.Default.Description, onClick = { Nav.go(Screen.SettingsPage("licenses")) })
-            }
-            Spacer(Modifier.height(24.dp))
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
 fun SettingsPage(page: String) {
-    val title = mapOf("setup" to "Permissions checklist", "look" to "Look & feel", "messaging" to "Messaging", "notifications" to "Notifications",
-        "privacy" to "Privacy & security", "life360" to "Life360", "backup" to "Backup", "about" to "About & updates", "motion" to "Motion & feel",
-        "developer" to "Developer", "reports" to "Crash & bug reports", "updatehistory" to "Update history", "recordings" to "Call recordings", "privacydata" to "Privacy & data", "licenses" to "Open-source licenses",
-        "ai" to "AI & smart replies", "arrivals" to "Arrival texts", "laptop" to "Text from your laptop")[page] ?: "Settings"
+    val part = motionPart(page)
+    // The preview stays put while the settings scroll under it, unless the screen is too short for both (phone on its side)
+    val pin = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp >= 560
+    val preview: (@Composable () -> Unit)? = when {
+        part != null -> ({ val s by Hub.settings.flow.collectAsState(); MotionStage(part, s) })
+        page == "chats" -> ({ SettingsGroup { PreviewBubbles() } })
+        else -> null
+    }
+    // Left before a search result finished pointing itself out: don't let it glow on some other page
+    androidx.compose.runtime.DisposableEffect(page) { onDispose { SettingFocus.title = null } }
     Scaffold(topBar = {
-        TopAppBar(title = { Text(title) }, navigationIcon = { IconButton({ Nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } })
+        TopAppBar(title = { Text(settingsPages[page]?.title ?: "Settings") }, navigationIcon = { IconButton({ Nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } })
     }) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState())) {
+        Column(Modifier.padding(pad).fillMaxSize()) {
+        if (pin) preview?.invoke()
+        Column(Modifier.weight(1f).imePadding().verticalScroll(SettingsPlace.of(page))) {
+            if (!pin) preview?.invoke()
             when (page) {
                 "setup" -> SetupContent()
                 "look" -> LookPage()
+                "motion" -> MotionPage()
+                "chats" -> ChatsPage()
+                "inbox" -> InboxPage()
                 "messaging" -> MessagingPage()
                 "notifications" -> NotificationsPage()
+                "ai" -> AiPage()
+                "arrivals" -> ArrivalsPage()
+                "recordings" -> com.yatesv.contacthub.phone.CallRecordingsPage()
                 "privacy" -> PrivacyPage()
+                "privacydata" -> PrivacyDataPage()
                 "life360" -> Life360Page()
+                "laptop" -> LaptopPage()
                 "backup" -> BackupPage()
-                "motion" -> MotionPage()
+                "help" -> HelpPage()
                 "developer" -> DeveloperPage()
                 "reports" -> ReportsPage()
                 "updatehistory" -> UpdateHistoryPage()
-                "recordings" -> com.yatesv.contacthub.phone.CallRecordingsPage()
-                "privacydata" -> PrivacyDataPage()
                 "licenses" -> LicensesPage()
-                "ai" -> AiPage()
-                "arrivals" -> ArrivalsPage()
-                "laptop" -> LaptopPage()
-                else -> AboutPage()
+                else -> if (part != null) MotionPartPage(part) else UpdatesPage()
             }
             Spacer(Modifier.height(40.dp))
+        }
         }
     }
 }
@@ -173,7 +144,7 @@ fun SetupContent() {
     Button({ Nav.go(Screen.Setup) }, Modifier.fillMaxWidth().padding(16.dp)) {
         Text(if (items.all { it.done || it.optional }) "Everything's set ✓ · open setup" else "Finish setup (${items.count { !it.done && !it.optional }} left)")
     }
-    items.forEach { i -> Check(i.title + if (i.optional) " (optional)" else "", i.why, i.done) { Nav.go(Screen.Setup) } }
+    SettingsGroup { items.forEach { i -> Check(i.title + if (i.optional) " (optional)" else "", i.why, i.done) { Nav.go(Screen.Setup) } } }
 }
 
 @Composable
@@ -183,20 +154,35 @@ private fun Check(title: String, body: String, done: Boolean, onClick: () -> Uni
     }
 }
 
-/** Rounded group of settings rows, iOS style. */
-@Composable
-fun SettingsGroup(content: @Composable () -> Unit) {
-    androidx.compose.material3.Surface(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-    ) { Column { content() } }
-}
-
 // ---------------- Look ----------------
 
 @Composable
 private fun LookPage() {
+    val s by Hub.settings.flow.collectAsState()
+    Section("App icon") { Column(Modifier.settingAnchor("App icon").padding(vertical = 6.dp)) { AppIconPicker(); Spacer(Modifier.height(8.dp)) } }
+    Section("Theme") {
+        ChoiceRow("Style", listOf("hub" to "Orbit", "google" to "Google Messages", "samsung" to "Samsung", "imessage" to "iMessage", "custom" to "Custom"), s.preset) { v ->
+            set { it.copy(preset = v, styleAccent = 0, bubbleShape = "", sentColor = 0, recvColor = 0, sentText = 0, recvText = 0) }
+        }
+        ChoiceRow("Dark mode", listOf("system" to "Auto", "light" to "Light", "dark" to "Dark", "amoled" to "Black"), s.darkMode) { v -> set { it.copy(darkMode = v) } }
+        if (s.preset == "google") SwitchRow("Wallpaper colors", "Material You: match your phone's wallpaper", s.dynamicColor) { v -> set { it.copy(dynamicColor = v) } }
+        // Google's colors come from your wallpaper, so picking one there makes it your own style
+        if (s.preset == "custom" || s.preset == "google") ColorPickRow("Accent color", if (s.preset == "custom") s.accent else 0, allowAuto = s.preset == "google") { v ->
+            if (v != 0) set { it.copy(accent = v, preset = "custom") } }
+        else ColorPickRow("Accent color", s.styleAccent) { v -> set { it.copy(styleAccent = v) } }
+    }
+    Section("Text") {
+        ChoiceRow("Font", listOf("default" to "Default", "serif" to "Serif", "mono" to "Mono", "condensed" to "Sans", "cursive" to "Handwritten"), s.font) { v -> set { it.copy(font = v) } }
+        SliderRow("Text size", s.fontScale, 0.8f..1.4f, "${Math.round(s.fontScale * 100)}%") { v -> set { it.copy(fontScale = v) } }
+    }
+    Section("Profile pictures") {
+        SwitchRow("Profile pictures", null, s.showAvatars) { v -> set { it.copy(showAvatars = v) } }
+        ChoiceRow("Picture shape", listOf("circle" to "Circle", "squircle" to "Squircle", "square" to "Square"), s.avatarShape) { v -> set { it.copy(avatarShape = v) } }
+    }
+}
+
+@Composable
+private fun ChatsPage() {
     val ctx = LocalContext.current
     val s by Hub.settings.flow.collectAsState()
     val pickWallpaper = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -205,49 +191,52 @@ private fun LookPage() {
             set { it.copy(wallpaper = uri.toString()) }
         }
     }
-    SectionTitle("App icon")
-    AppIconPicker()
-    SectionTitle("Theme")
-    ChoiceRow("Style preset", listOf("hub" to "Orbit", "google" to "Google Messages", "samsung" to "Samsung", "imessage" to "iMessage", "custom" to "Custom"), s.preset) { v ->
-        set { it.copy(preset = v, bubbleShape = "", sentColor = 0, recvColor = 0, sentText = 0, recvText = 0) }
+    Section("Bubbles") {
+        ColorPickRow("Your bubbles", s.sentColor) { v -> set { it.copy(sentColor = v) } }
+        ColorPickRow("Their bubbles", s.recvColor) { v -> set { it.copy(recvColor = v) } }
+        ColorPickRow("Your text color", s.sentText) { v -> set { it.copy(sentText = v) } }
+        ColorPickRow("Their text color", s.recvText) { v -> set { it.copy(recvText = v) } }
+        ChoiceRow("Bubble shape", listOf("" to "Auto", "round" to "Round", "tail" to "Tail", "square" to "Square"), s.bubbleShape) { v -> set { it.copy(bubbleShape = v) } }
+        if (s.bubbleShape.isNotBlank() && s.bubbleShape != "square")
+            SliderRow("Corner roundness", s.bubbleRadius.toFloat(), 4f..28f, "${s.bubbleRadius}") { v -> set { it.copy(bubbleRadius = v.toInt()) } }
     }
-    ChoiceRow("Dark mode", listOf("system" to "System", "light" to "Light", "dark" to "Dark", "amoled" to "Pure black"), s.darkMode) { v -> set { it.copy(darkMode = v) } }
-    if (s.preset == "google") SwitchRow("Wallpaper colors (Material You)", "Match your phone's wallpaper", s.dynamicColor) { v -> set { it.copy(dynamicColor = v) } }
-    if (s.preset == "custom" || !s.dynamicColor) ColorRow("Accent color", s.accent, allowAuto = false) { v -> set { it.copy(accent = v, preset = if (it.preset == "google") "custom" else it.preset) } }
+    Section("Wallpaper", "Used in every chat that doesn't have its own, and on the call screen.") {
+        SettingRow("Chat wallpaper", if (s.wallpaper.isBlank()) "None. Tap to pick a photo" else "Tap to change", onClick = {
+            pickWallpaper.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+            if (s.wallpaper.isNotBlank()) TextButton({ set { it.copy(wallpaper = "") } }) { Text("Remove") }
+        }
+        if (s.wallpaper.isNotBlank()) SliderRow("Darken wallpaper", s.wallpaperDim, 0f..0.8f, "${(s.wallpaperDim * 100).toInt()}%") { v -> set { it.copy(wallpaperDim = v) } }
+    }
+    Section("Messages") {
+        ChoiceRow("Timestamps", listOf("tap" to "On tap", "always" to "Always", "groups" to "Per group"), s.showTimestamps) { v -> set { it.copy(showTimestamps = v) } }
+        SliderRow("Emoji-only size", s.emojiSize, 1f..3f, "%.1f×".format(s.emojiSize)) { v -> set { it.copy(emojiSize = v) } }
+        SwitchRow("Enter key sends", "Off: Enter starts a new line", s.sendOnEnter) { v -> set { it.copy(sendOnEnter = v) } }
+    }
+    Section("Reactions", "Reactions go over RCS in the background, never as a text.") {
+        ChoiceRow("Double-tap reaction", com.yatesv.contacthub.data.Reactions.picker.map { it to it }, s.doubleTapEmoji) { v -> set { it.copy(doubleTapEmoji = v) } }
+        SwitchRow("Show \"Liked\" texts as reactions", "When someone on iPhone or SMS reacts", s.convertReactions) { v -> set { it.copy(convertReactions = v) } }
+    }
+    Section("Links", "A title and picture under links. Loading one opens the website from your phone, so \"Contacts\" skips links from numbers you don't know.") {
+        ChoiceRow("Link previews", listOf("all" to "All", "contacts" to "Contacts", "off" to "Off"), s.linkPreviews) { v -> set { it.copy(linkPreviews = v) } }
+    }
+}
 
-    SectionTitle("Chat bubbles")
-    PreviewBubbles()
-    ColorRow("Your bubbles", s.sentColor) { v -> set { it.copy(sentColor = v) } }
-    ColorRow("Their bubbles", s.recvColor) { v -> set { it.copy(recvColor = v) } }
-    ColorRow("Your text color", s.sentText) { v -> set { it.copy(sentText = v) } }
-    ColorRow("Their text color", s.recvText) { v -> set { it.copy(recvText = v) } }
-    ChoiceRow("Bubble shape", listOf("" to "Preset", "round" to "Rounded", "tail" to "Tail", "square" to "Square"), s.bubbleShape) { v -> set { it.copy(bubbleShape = v) } }
-    if (s.bubbleShape.isNotBlank() && s.bubbleShape != "square")
-        SliderRow("Corner roundness", s.bubbleRadius.toFloat(), 4f..28f, "${s.bubbleRadius}") { v -> set { it.copy(bubbleRadius = v.toInt()) } }
-    SliderRow("Emoji-only message size", s.emojiSize, 1f..3f, "%.1fx".format(s.emojiSize)) { v -> set { it.copy(emojiSize = v) } }
-    ChoiceRow("Timestamps", listOf("tap" to "Tap to show", "always" to "Always", "groups" to "End of each group"), s.showTimestamps) { v -> set { it.copy(showTimestamps = v) } }
-
-    SectionTitle("Text")
-    ChoiceRow("Font", listOf("default" to "Default", "serif" to "Serif", "mono" to "Mono", "condensed" to "Sans", "cursive" to "Handwritten"), s.font) { v -> set { it.copy(font = v) } }
-    SliderRow("Text size", s.fontScale, 0.8f..1.4f, "${(s.fontScale * 100).toInt()}%") { v -> set { it.copy(fontScale = v) } }
-
-    SectionTitle("Layout")
-    ChoiceRow("Chat list density", listOf("comfy" to "Comfy", "compact" to "Compact"), s.listDensity) { v -> set { it.copy(listDensity = v) } }
-    ChoiceRow("Profile picture shape", listOf("circle" to "Circle", "squircle" to "Squircle", "square" to "Square"), s.avatarShape) { v -> set { it.copy(avatarShape = v) } }
-    SwitchRow("Show profile pictures", null, s.showAvatars) { v -> set { it.copy(showAvatars = v) } }
-    SwitchRow("Category tabs in inbox", "Personal / Groups / Codes / Deliveries / Spam + folders", s.showCategories) { v -> set { it.copy(showCategories = v) } }
-    val swipe = listOf("archive" to "Archive", "pin" to "Pin", "read" to "Mark read", "mute" to "Mute", "none" to "Nothing")
-    ChoiceRow("Swipe right", swipe, s.swipeRight) { v -> set { it.copy(swipeRight = v) } }
-    ChoiceRow("Swipe left", swipe, s.swipeLeft) { v -> set { it.copy(swipeLeft = v) } }
-    SwitchRow("Labels on bottom tabs", null, s.navLabels) { v -> set { it.copy(navLabels = v) } }
-    ChoiceRow("Open to", listOf("messages" to "Messages", "contacts" to "Contacts", "phone" to "Phone"), s.startTab) { v -> set { it.copy(startTab = v) } }
-
-    SectionTitle("Wallpaper")
-    SettingRow(if (s.wallpaper.isBlank()) "Choose chat wallpaper" else "Change chat wallpaper", "Used in every chat unless a chat has its own. Also used on the call screen.",
-        onClick = { pickWallpaper.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
-    if (s.wallpaper.isNotBlank()) {
-        SliderRow("Darken wallpaper", s.wallpaperDim, 0f..0.8f, "${(s.wallpaperDim * 100).toInt()}%") { v -> set { it.copy(wallpaperDim = v) } }
-        SettingRow("Remove wallpaper", onClick = { set { it.copy(wallpaper = "") } })
+@Composable
+private fun InboxPage() {
+    val s by Hub.settings.flow.collectAsState()
+    Section("Chat list") {
+        ChoiceRow("Spacing", listOf("comfy" to "Comfy", "compact" to "Compact"), s.listDensity) { v -> set { it.copy(listDensity = v) } }
+        SwitchRow("Categories", "Personal, Groups, Codes, Deliveries, Spam and your folders", s.showCategories) { v -> set { it.copy(showCategories = v) } }
+        SwitchRow("Chats older than 6 months", "Off loads faster", s.olderThan6Months) { v -> set { it.copy(olderThan6Months = v) } }
+    }
+    Section("Swiping a chat") {
+        val swipe = listOf("archive" to "Archive", "pin" to "Pin", "read" to "Mark read", "mute" to "Mute", "none" to "Nothing")
+        ChoiceRow("Swipe right", swipe, s.swipeRight) { v -> set { it.copy(swipeRight = v) } }
+        ChoiceRow("Swipe left", swipe, s.swipeLeft) { v -> set { it.copy(swipeLeft = v) } }
+    }
+    Section("Bottom tabs") {
+        SwitchRow("Tab names", null, s.navLabels) { v -> set { it.copy(navLabels = v) } }
+        ChoiceRow("Open to", listOf("messages" to "Messages", "contacts" to "Contacts", "phone" to "Phone"), s.startTab) { v -> set { it.copy(startTab = v) } }
     }
 }
 
@@ -273,61 +262,41 @@ private fun PreviewBubbles() {
 @Composable
 private fun MessagingPage() {
     val s by Hub.settings.flow.collectAsState()
-    var autoText by remember { mutableStateOf(s.autoReplyText) }
-    var myName by remember { mutableStateOf(s.myName) }
     ModeSwitch()
-    SectionTitle("Sending")
-    ChoiceRow("Send texts through", listOf("auto" to "Google/Samsung Messages (RCS), SMS backup", "sms" to "Plain SMS only"), s.engine) { v -> set { it.copy(engine = v) } }
-    SwitchRow("Hide Google Messages while sending", "You never see it switch apps", s.coverWhileSending) { v -> set { it.copy(coverWhileSending = v) } }
-    if (s.coverWhileSending) {
-        ChoiceRow("How to hide it", listOf("auto" to "Auto (best for this phone)", "popup" to "Tiny pop-up window", "mirror" to "Live mirror", "snapshot" to "Snapshot"), s.hideMethod) { v ->
-            set { it.copy(hideMethod = v) }
-        }
-        Text(
-            "Tiny pop-up: Google Messages opens as a small Samsung window, Orbit stays fully usable. Live mirror: an animated copy of the chat covers it for a second. " +
-                "Snapshot: a frozen picture of the screen covers it for a second (looks exactly the same). " +
-                (if (s.hideWinner.isNotBlank()) "Auto is using: ${s.hideWinner}. " else "Auto uses Snapshot until the self-test finds something better. ") +
-                "Test them in Settings → Developer.",
-            Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Section("Sending") {
+        ChoiceRow("Send texts through", listOf("auto" to "RCS, then SMS", "sms" to "SMS only"), s.engine) { v -> set { it.copy(engine = v) } }
+        SwitchRow("Hide Google Messages while sending", "You never see it switch apps", s.coverWhileSending) { v -> set { it.copy(coverWhileSending = v) } }
+        if (s.coverWhileSending) ChoiceRow("How to hide it", listOf("auto" to "Auto (best for this phone)", "popup" to "Tiny pop-up window", "mirror" to "Live mirror", "snapshot" to "Snapshot"), s.hideMethod) { v ->
+            set { it.copy(hideMethod = v) } }
     }
-    Text("Stealth rule: nothing Orbit sends looks different from your normal Messages app. No branding, no duplicate texts, reactions and replies only over RCS (never \"Liked…\" or \"> quote\" texts), and group names/photos stay on your phone.",
-        Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    SectionTitle("Reactions")
-    SwitchRow("Turn \"Liked …\" texts into reactions", "When iPhone or SMS contacts react, show a real reaction instead of the text", s.convertReactions) { v -> set { it.copy(convertReactions = v) } }
-    SectionTitle("Links")
-    ChoiceRow("Link previews", listOf("all" to "Everyone", "contacts" to "Saved contacts only", "off" to "Off"), s.linkPreviews) { v -> set { it.copy(linkPreviews = v) } }
-    Text("Shows a title and picture under links. Loading a preview opens the link's website from your phone, so \"Saved contacts only\" skips links from unknown numbers (often spam). Links are always tappable.",
-        Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    SectionTitle("Double-tap")
-    ChoiceRow("Double-tap a message to react with", com.yatesv.contacthub.data.Reactions.picker.map { it to it }, s.doubleTapEmoji) { v -> set { it.copy(doubleTapEmoji = v) } }
-    Text("Double-tap again to remove it. Sent over RCS in the background, never as a text.",
-        Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    SectionTitle("History")
-    SwitchRow("Show chats older than 6 months", "Off = faster loading", s.olderThan6Months) { v -> set { it.copy(olderThan6Months = v) } }
-    SectionTitle("@mentions")
-    OutlinedTextField(myName, { myName = it; set { st -> st.copy(myName = it.trim()) } }, Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        label = { Text("Your name (highlighted + priority notification in groups)") }, singleLine = true)
-    SectionTitle("Auto-reply")
-    SwitchRow("Auto-reply", "Also on the Quick Settings tile and widget. Max once every 15 min per person, 1-on-1 chats only.", s.autoReplyOn) { v ->
-        set { it.copy(autoReplyOn = v) }; HubWidget.refresh(Hub.app)
+    SettingsGroup {
+        if (s.coverWhileSending) HelpRow("What the hiding choices do", "Tiny pop-up: Google Messages opens as a small Samsung window and Orbit stays fully usable.\n\nLive mirror: an animated copy of the chat covers it for a second.\n\n" +
+            "Snapshot: a frozen picture of the screen covers it for a second (looks exactly the same).\n\n" +
+            (if (s.hideWinner.isNotBlank()) "Auto is using: ${s.hideWinner}. " else "Auto uses Snapshot until the self-test finds something better. ") + "Test them in Settings → Help & developer → Developer.")
+        HelpRow("What other people see", "Nothing Orbit sends looks different from your normal Messages app: no branding, no duplicate texts, reactions and replies only over RCS (never \"Liked…\" or \"> quote\" texts), and group names and photos stay on your phone.")
     }
-    OutlinedTextField(autoText, { autoText = it; set { st -> st.copy(autoReplyText = it) } }, Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        label = { Text("Auto-reply message") }, minLines = 2)
 }
 
 @Composable
 private fun NotificationsPage() {
     val ctx = LocalContext.current
     val s by Hub.settings.flow.collectAsState()
-    SwitchRow("Orbit shows message notifications", "Replaces the Google Messages notification with Orbit's (needs notification access)", s.handleNotifications) { v ->
-        set { it.copy(handleNotifications = v) }
+    var myName by remember { mutableStateOf(s.myName) }
+    Section {
+        SwitchRow("Message notifications", "Orbit's replace the Google Messages ones (needs notification access)", s.handleNotifications) { v -> set { it.copy(handleNotifications = v) } }
+        SwitchRow("Hide message previews", "Notifications just say \"New message\"", s.hidePreviews) { v -> set { it.copy(hidePreviews = v) } }
+        SettingRow("Sounds and vibration", "Opens Android's settings for Orbit", onClick = {
+            ctx.startActivity(Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(AndroidSettings.EXTRA_APP_PACKAGE, ctx.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        })
     }
-    SwitchRow("Hide message previews", "Notifications just say \"New message\"", s.hidePreviews) { v -> set { it.copy(hidePreviews = v) } }
-    SettingRow("Priority contacts", "Turn on per contact from their contact page. Their messages come through Do Not Disturb. In Android settings, allow the \"Priority contacts\" channel to override Do Not Disturb.")
-    SettingRow("Notification settings in Android", "Sounds, vibration, and per-contact channels", onClick = {
-        ctx.startActivity(Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(AndroidSettings.EXTRA_APP_PACKAGE, ctx.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    })
-    SettingRow("Per-contact sounds", "Open a chat → ⋮ → Notification sound")
+    Section("Group mentions", "When someone writes @ and your name in a group, it's highlighted and comes in as a priority notification.") {
+        OutlinedTextField(myName, { myName = it; set { st -> st.copy(myName = it.trim()) } }, Modifier.fillMaxWidth().settingAnchor("Your name").padding(horizontal = 16.dp, vertical = 8.dp),
+            label = { Text("Your name") }, singleLine = true)
+    }
+    Section("For one person") {
+        HelpRow("Priority contacts", "Turn it on from someone's contact page. Their messages come through Do Not Disturb. In Android's settings, allow the \"Priority contacts\" channel to override Do Not Disturb.")
+        HelpRow("A sound for one person", "Open their chat → ⋮ → Notification sound.")
+    }
 }
 
 @Composable
@@ -337,24 +306,23 @@ private fun PrivacyPage() {
     var pinDialog by remember { mutableStateOf(false) }
     var blocked by remember { mutableStateOf(emptyList<String>()) }
     LaunchedEffect(Unit) { blocked = Hub.contacts.blockedList() }
-    SwitchRow("App lock", "Ask for fingerprint or PIN to open Orbit", s.appLock, Icons.Default.Lock) { v ->
-        if (v && s.pinHash.isBlank() && !(ctx is MainActivity && canUseBiometric(ctx))) pinDialog = true
-        set { it.copy(appLock = v) }
+    Section("App lock") {
+        SwitchRow("App lock", "Ask for your fingerprint or PIN to open Orbit", s.appLock) { v ->
+            if (v && s.pinHash.isBlank() && !(ctx is MainActivity && canUseBiometric(ctx))) pinDialog = true
+            set { it.copy(appLock = v) }
+        }
+        SwitchRow("Fingerprint or face", null, s.useBiometric) { v -> set { it.copy(useBiometric = v) } }
+        SettingRow("PIN", if (s.pinHash.isBlank()) "Not set. Used when your fingerprint isn't available" else "Set. Tap to change", onClick = { pinDialog = true })
+        ChoiceRow("Lock after leaving", listOf("0" to "Now", "30" to "30 sec", "60" to "1 min", "300" to "5 min"), s.lockAfterSec.toString()) { v -> set { it.copy(lockAfterSec = v.toInt()) } }
+        SwitchRow("Shake to hide", "Shake twice while Orbit is open: it goes to your home screen, and locks if App lock is on", s.panicShake) { v -> set { it.copy(panicShake = v) } }
     }
-    SwitchRow("Use fingerprint / face", null, s.useBiometric) { v -> set { it.copy(useBiometric = v) } }
-    SwitchRow("Shake to hide", "Shake your phone twice while Orbit is open: it jumps to your home screen and locks (if App lock is on)", s.panicShake) { v -> set { it.copy(panicShake = v) } }
-    SettingRow(if (s.pinHash.isBlank()) "Set PIN" else "Change PIN", "Backup when fingerprint isn't available", Icons.Default.Security, onClick = { pinDialog = true })
-    ChoiceRow("Lock after leaving the app", listOf("0" to "Right away", "30" to "30 sec", "60" to "1 min", "300" to "5 min"), s.lockAfterSec.toString()) { v ->
-        set { it.copy(lockAfterSec = v.toInt()) }
-    }
-    SectionTitle("Hidden chats")
-    SettingRow("Open hidden chats", "Long-press any chat → Hide. Hidden chats always need your fingerprint or PIN.", onClick = {
-        (ctx as? MainActivity)?.let { unlockHidden(it) { Nav.go(Screen.Hidden) } }
-    })
-    SectionTitle("Blocked numbers (${blocked.size})")
-    blocked.forEach { n ->
-        SettingRow(Hub.contacts.cached(n)?.name ?: com.yatesv.contacthub.data.Phone.pretty(n)) {
-            TextButton({ Hub.contacts.setBlocked(n, false); blocked = Hub.contacts.blockedList() }) { Text("Unblock") }
+    Section("Hidden and blocked", "Hold a chat → More → Hide to move it to hidden chats.") {
+        SettingRow("Hidden chats", "Always needs your fingerprint or PIN", onClick = { (ctx as? MainActivity)?.let { unlockHidden(it) { Nav.go(Screen.Hidden) } } })
+        SettingRow("Blocked numbers", if (blocked.isEmpty()) "None" else "${blocked.size} blocked")
+        blocked.forEach { n ->
+            SettingRow(Hub.contacts.cached(n)?.name ?: com.yatesv.contacthub.data.Phone.pretty(n)) {
+                TextButton({ Hub.contacts.setBlocked(n, false); blocked = Hub.contacts.blockedList() }) { Text("Unblock") }
+            }
         }
     }
     if (pinDialog) {
@@ -389,19 +357,20 @@ private fun Life360Page() {
         Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (status.isNotBlank()) Banner(status)
     if (s.l360Token.isNotBlank()) {
-        SettingRow("Signed in", "${members.size} people · last update ${if (Hub.l360.lastSync == 0L) "never" else com.yatesv.contacthub.data.Geo.ago(Hub.l360.lastSync)}") {
-            TextButton({ scope.launch { busy = true; Hub.l360.refresh(s.l360Token); busy = false } }, enabled = !busy) { Text("Refresh") }
+        Section(note = "Android doesn't allow background refresh more often than every 15 minutes.") {
+            SettingRow("Life360 account", "Signed in · ${members.size} people · updated ${if (Hub.l360.lastSync == 0L) "never" else com.yatesv.contacthub.data.Geo.ago(Hub.l360.lastSync)}") {
+                TextButton({ scope.launch { busy = true; Hub.l360.refresh(s.l360Token); busy = false } }, enabled = !busy) { Text("Refresh") }
+            }
+            ChoiceRow("Refresh location", listOf("0" to "When I open a contact", "15" to "Every 15 min", "30" to "Every 30 min", "60" to "Every hour"), s.l360RefreshMin.toString()) { v ->
+                set { it.copy(l360RefreshMin = v.toInt()) }; HubApp.scheduleWork(Hub.app)
+            }
+            SettingRow("Sign out of Life360", onClick = { Hub.l360.signOut(); set { it.copy(l360Token = "") }; HubApp.scheduleWork(Hub.app) })
         }
-        ChoiceRow("Refresh location", listOf("0" to "When I open a contact", "15" to "Every 15 min", "30" to "Every 30 min", "60" to "Every hour"), s.l360RefreshMin.toString()) { v ->
-            set { it.copy(l360RefreshMin = v.toInt()) }; HubApp.scheduleWork(Hub.app)
+        if (members.isNotEmpty()) Section("People") {
+            members.forEach { m -> SettingRow(m.name + if (m.id == Hub.l360.meId) " (you)" else "", listOf(m.place, m.phone).filter { it.isNotBlank() }.joinToString(" · ")) }
         }
-        Text("Android doesn't allow background refresh more often than every 15 minutes.", Modifier.padding(horizontal = 16.dp),
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        SectionTitle("People")
-        members.forEach { m -> SettingRow(m.name + if (m.id == Hub.l360.meId) " (you)" else "", listOf(m.place, m.phone).filter { it.isNotBlank() }.joinToString(" · ")) }
-        SettingRow("Sign out of Life360", onClick = { Hub.l360.signOut(); set { it.copy(l360Token = "") }; HubApp.scheduleWork(Hub.app) })
     } else {
-        Button({ Nav.go(Screen.Life360SignIn) }, Modifier.fillMaxWidth().padding(16.dp)) { Text("Sign in with Life360") }
+        Button({ Nav.go(Screen.Life360SignIn) }, Modifier.fillMaxWidth().settingAnchor("Life360 account").padding(16.dp)) { Text("Sign in with Life360") }
         Text("Opens Life360's real sign-in page inside Orbit. If that page doesn't work, use one of these instead:",
             Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         SectionTitle("Option 2: Email/phone + password")
@@ -450,34 +419,47 @@ private fun BackupPage() {
     val drive = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) { connectDrive(ctx, uri); msg = "Google Drive connected" }
     }
-    SettingRow(if (s.driveUri.isBlank()) "Connect Google Drive" else "Google Drive connected",
-        if (s.driveUri.isBlank()) "Pick Drive in the file picker once. The daily backup is copied there." else "Daily backup is copied to Drive. Tap to pick a different spot.",
-        Icons.Default.Backup, onClick = { drive.launch("contacthub-backup.json") })
-    if (s.driveUri.isNotBlank()) SettingRow("Disconnect Google Drive", onClick = { Hub.settings.update { it.copy(driveUri = "") } })
-    SwitchRow("Daily backup", "Overnight while charging. Keeps the last 7 days on this phone.", s.backupDaily) { v ->
-        set { it.copy(backupDaily = v) }; HubApp.scheduleWork(Hub.app)
+    Section("Automatic") {
+        SwitchRow("Daily backup", "Overnight while charging. Keeps the last 7 days on this phone", s.backupDaily) { v -> set { it.copy(backupDaily = v) }; HubApp.scheduleWork(Hub.app) }
+        SettingRow("Google Drive", if (s.driveUri.isBlank()) "Not connected. Pick Drive in the file picker once and each daily backup is copied there" else "Connected. Tap to pick a different spot",
+            onClick = { drive.launch("contacthub-backup.json") }) {
+            if (s.driveUri.isNotBlank()) TextButton({ Hub.settings.update { it.copy(driveUri = "") } }) { Text("Disconnect") }
+        }
     }
-    SettingRow("Last backup", if (s.lastBackup == 0L) "Never" else fullTime(s.lastBackup))
-    SettingRow("Back up now", "Saves to Android/data/com.yatesv.contacthub/files/backups", onClick = {
-        scope.launch { msg = runCatching { "Saved ${Backup.writeDaily(ctx).name}" }.getOrElse { "Backup failed: ${it.message}" } }
-    })
-    SettingRow("Export backup file…", "Save it anywhere, including Google Drive (pick Drive in the file picker)", onClick = {
-        export.launch("contacthub-backup.json")
-    })
-    SettingRow("Restore from file…", "Brings back your socials, notes, settings, folders, reactions and RCS history", onClick = { restore.launch(arrayOf("application/json", "*/*")) })
-    Text("Backups include Orbit's settings, chats' RCS text, reactions, stars, scheduled texts and a copy of your SMS texts (put back when Orbit is your default texting app). Photos and videos aren't included. A daily copy is also saved in Downloads/Orbit, which stays even if Orbit is uninstalled.",
-        Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Section("By hand", "Backups include Orbit's settings, chats' RCS text, reactions, stars, scheduled texts and a copy of your SMS texts (put back when Orbit is your default texting app). Photos and videos aren't included. " +
+        "A daily copy is also saved in Downloads/Orbit, which stays even if Orbit is uninstalled.") {
+        SettingRow("Back up now", if (s.lastBackup == 0L) "Never backed up" else "Last one: ${fullTime(s.lastBackup)}", onClick = {
+            scope.launch { msg = runCatching { "Saved ${Backup.writeDaily(ctx).name}" }.getOrElse { "Backup failed: ${it.message}" } }
+        })
+        SettingRow("Export backup file", "Save it anywhere you like", onClick = { export.launch("contacthub-backup.json") })
+        SettingRow("Restore from file", "Brings back your socials, notes, settings, folders, reactions and RCS history", onClick = { restore.launch(arrayOf("application/json", "*/*")) })
+    }
     if (msg.isNotBlank()) Text(msg, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.primary)
 }
 
 @Composable
-private fun AboutPage() {
+private fun UpdatesPage() {
     UpdateCard()
-    HorizontalDivider()
-    SettingRow("How RCS works here", "Google Messages stays your default texting app. Orbit sends through its reply button or taps Send in it for you, so everything really comes from Google Messages. If that fails while you're using Orbit, a 1-on-1 chat gets a normal SMS (you're told). From the background (schedules, notification replies, locked phone) it never falls back: the message waits and goes over RCS when you unlock or open Orbit. Group texts are never split into separate texts.")
-    SettingRow("Reactions", "Only sent over RCS. If a chat is on SMS, your reaction waits on your phone (🕓) and sends once RCS is back. Never sent as a \"Liked…\" text.")
-    SettingRow("What can break", "Google/Samsung Messages updates can break the RCS sender, and Life360 changes can break live location. The rest of the app keeps working, and a banner tells you.")
-    SettingRow("Call recording", "Records the call through the microphone, so the other person is only clear on speaker (Android blocks apps from recording the call line). Settings → Call recordings.")
-    SettingRow("Not in this version", "Visual voicemail, and the unified Instagram/Snapchat inbox (planned).")
-    SettingRow("Two modes", "Google Messages mode keeps RCS. Orbit mode makes Orbit your texting app (SMS/MMS only). Switch in Settings → Messaging.")
+    SettingsGroup { PageRow("Update history", subtitle = "Every update so far, with what changed") { Nav.go(Screen.SettingsPage("updatehistory")) } }
+}
+
+@Composable
+private fun HelpPage() {
+    Section("Setup") {
+        PageRow("Setup wizard", subtitle = "Step by step, with pictures") { Nav.go(Screen.Setup) }
+        PageRow("Permissions checklist", subtitle = "See what's on and off") { Nav.go(Screen.SettingsPage("setup")) }
+    }
+    Section("How things work") {
+        HelpRow("How RCS works here", "Google Messages stays your default texting app. Orbit sends through its reply button or taps Send in it for you, so everything really comes from Google Messages. If that fails while you're using Orbit, a 1-on-1 chat gets a normal SMS (you're told). From the background (schedules, notification replies, locked phone) it never falls back: the message waits and goes over RCS when you unlock or open Orbit. Group texts are never split into separate texts.")
+        HelpRow("Reactions", "Only sent over RCS. If a chat is on SMS, your reaction waits on your phone (🕓) and sends once RCS is back. Never sent as a \"Liked…\" text.")
+        HelpRow("Two modes", "Google Messages mode keeps RCS. Orbit mode makes Orbit your texting app (SMS/MMS only). Switch in Settings → Sending.")
+        HelpRow("Call recording", "Records the call through the microphone, so the other person is only clear on speaker (Android blocks apps from recording the call line). Find them in Settings → Call recordings.")
+        HelpRow("What can break", "Google/Samsung Messages updates can break the RCS sender, and Life360 changes can break live location. The rest of the app keeps working, and a banner tells you.")
+        HelpRow("Not in this version", "Visual voicemail, and the unified Instagram/Snapchat inbox (planned).")
+    }
+    Section("Fixing problems") {
+        PageRow("Crash & bug reports", subtitle = "Why Orbit crashed, with reports to share") { Nav.go(Screen.SettingsPage("reports")) }
+        PageRow("Developer", subtitle = "Mock location, self-test, activity log") { Nav.go(Screen.SettingsPage("developer")) }
+        PageRow("Open-source licenses") { Nav.go(Screen.SettingsPage("licenses")) }
+    }
 }

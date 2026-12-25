@@ -23,7 +23,7 @@ import com.yatesv.contacthub.Hub
  * depending on how far down it got and which way you were moving. Drag back up to bring it back.
  *
  * Works on Android 11+ (it needs control of the keyboard animation); on older phones it does nothing.
- * Turned off by Settings → Look → "Drag keyboard closed".
+ * Turned off by Settings → Animations → "Drag keyboard closed".
  */
 @Composable
 fun Modifier.dragKeyboardClosed(): Modifier {

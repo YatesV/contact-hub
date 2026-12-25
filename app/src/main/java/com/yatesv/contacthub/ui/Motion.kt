@@ -5,10 +5,7 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.view.HapticFeedbackConstants
 import android.view.View
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -29,9 +26,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import com.yatesv.contacthub.Hub
 import com.yatesv.contacthub.data.Settings
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,7 +42,12 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
 
-/** Spring feel for every animation in the app. iOS-style by default. */
+/**
+ * How everything in Orbit moves. You pick one style and speed for the whole app, and any part of it
+ * ([Cat]) can have its own. Animations ask for `Motion.spec(Cat.X)`.
+ *
+ * Styles are springs (they pick up the finger's speed and can be interrupted), or a curve you drew.
+ */
 object Motion {
     data class SpringParams(val damping: Float, val stiffness: Float)
 
@@ -51,20 +56,35 @@ object Motion {
         "bouncy" to SpringParams(0.55f, 320f),
         "smooth" to SpringParams(1.0f, 180f),
         "snappy" to SpringParams(0.92f, 1100f),
+        "fluid" to SpringParams(0.78f, 170f),
+        "playful" to SpringParams(0.4f, 430f),
     )
-    val labels = mapOf("ios" to "iOS", "bouncy" to "Bouncy", "smooth" to "Smooth", "snappy" to "Snappy", "custom" to "Spring", "curve" to "My curve", "off" to "Off")
+    val labels = linkedMapOf("ios" to "iOS", "bouncy" to "Bouncy", "smooth" to "Smooth", "snappy" to "Snappy", "fluid" to "Fluid", "playful" to "Playful",
+        "custom" to "My own", "curve" to "My own", "off" to "None")
+    val blurbs = mapOf(
+        "ios" to "Quick, with a soft landing.", "bouncy" to "Goes a little past, then settles.", "smooth" to "Slow and calm. No bounce.",
+        "snappy" to "Over almost before you see it.", "fluid" to "Floaty, like moving through water.", "playful" to "Jelly. Lots of bounce.",
+        "custom" to "Your own bounce and speed.", "curve" to "A curve you drew yourself.", "off" to "Changes instantly.")
 
     /** Android's "Remove animations" accessibility setting turns motion off everywhere. */
-    private fun systemMotionOff() = runCatching {
+    fun systemMotionOff() = runCatching {
         android.provider.Settings.Global.getFloat(Hub.app.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     }.getOrDefault(false)
 
     fun enabled(s: Settings = Hub.settings.value) = !systemMotionOff() && s.motion != "off"
 
-    /** Parts of the app that can each have their own curve. */
-    enum class Cat(val key: String, val label: String) {
-        ALL("all", "Everything"), PAGES("pages", "Page slides"), BUBBLES("bubbles", "Message bubbles"),
-        REACTIONS("reactions", "Reactions & pops"), MENUS("menus", "Menus & sheets"),
+    /** Parts of the app that can each have their own feel. [pop] = plays a bit bouncier than the style, for small things that jump in. */
+    enum class Cat(val key: String, val label: String, val about: String, val pop: Boolean = false) {
+        ALL("all", "Everything", "The whole app"),
+        PAGES("pages", "Pages", "Opening a chat, a contact or a setting"),
+        TABS("tabs", "Tabs", "Switching between Messages, Contacts, Phone and Settings"),
+        BUBBLES("bubbles", "Message bubbles", "New messages arriving in a chat", pop = true),
+        REACTIONS("reactions", "Reactions", "Emoji popping onto a message", pop = true),
+        MENUS("menus", "Menus", "Press-and-hold menus and the + tray", pop = true),
+        LISTS("lists", "Lists", "Chats and contacts moving into place"),
+        BUTTONS("buttons", "Buttons", "How buttons give when you press them", pop = true),
+        PHOTOS("photos", "Photos", "Photos opening, and contact pictures that fly between pages"),
+        CALLS("calls", "Calls", "The answer button and the call screen"),
     }
 
     /** Starting points for your own curve. */
@@ -75,41 +95,108 @@ object Motion {
         "Elastic" to "0.220,1.180;0.380,0.880;0.540,1.070;0.700,0.970;0.850,1.010",
     )
 
-    /** The curve (dots + duration) for one part of the app: its own if you customized it, otherwise "All". */
-    fun curveFor(cat: Cat, s: Settings = Hub.settings.value): Pair<String, Int> {
-        if (cat != Cat.ALL) runCatching {
-            org.json.JSONObject(s.curveOverrides).optJSONObject(cat.key)?.let { return it.optString("p", s.curvePoints) to it.optInt("d", s.curveDuration) }
-        }
-        return s.curvePoints to s.curveDuration
+    /** What one part uses. [damping] and [stiffness] count for "custom", [points] and [ms] for "curve". */
+    data class Feel(val style: String, val speed: Float, val damping: Float, val stiffness: Float, val points: String, val ms: Int)
+
+    // Asked for on every animation, so the saved text is only read again after it changes
+    @Volatile private var parsed: Pair<String, Map<String, Feel>> = "{}" to emptyMap()
+
+    private fun parts(s: Settings): Map<String, Feel> {
+        parsed.let { (text, map) -> if (text == s.motionParts) return map }
+        val d = Settings()
+        val map = runCatching {
+            val j = org.json.JSONObject(s.motionParts)
+            j.keys().asSequence().mapNotNull { k ->
+                val o = j.optJSONObject(k) ?: return@mapNotNull null
+                k to Feel(o.optString("style", d.motion), o.optDouble("speed", 1.0).toFloat(), o.optDouble("b", d.springDamping.toDouble()).toFloat(),
+                    o.optDouble("s", d.springStiffness.toDouble()).toFloat(), o.optString("p", d.curvePoints), o.optInt("d", d.curveDuration))
+            }.toMap()
+        }.getOrDefault(emptyMap())
+        parsed = s.motionParts to map
+        return map
     }
+
+    /** This part has its own settings instead of using "Everything". */
+    fun isOwn(cat: Cat, s: Settings = Hub.settings.value) = cat != Cat.ALL && parts(s).containsKey(cat.key)
+
+    fun feel(cat: Cat, s: Settings = Hub.settings.value): Feel =
+        parts(s)[cat.key] ?: Feel(s.motion, s.motionSpeed, s.springDamping, s.springStiffness, s.curvePoints, s.curveDuration)
+
+    /** [s] with [cat] using [feel], or back to following "Everything" when null. */
+    fun with(s: Settings, cat: Cat, feel: Feel?): Settings {
+        if (cat == Cat.ALL) {
+            val f = feel ?: Settings().let { Feel(it.motion, it.motionSpeed, it.springDamping, it.springStiffness, it.curvePoints, it.curveDuration) }
+            return s.copy(motion = f.style, motionLast = if (f.style == "off") s.motionLast else f.style, motionSpeed = f.speed,
+                springDamping = f.damping, springStiffness = f.stiffness, curvePoints = f.points, curveDuration = f.ms)
+        }
+        val j = runCatching { org.json.JSONObject(s.motionParts) }.getOrDefault(org.json.JSONObject())
+        if (feel == null) j.remove(cat.key)
+        else j.put(cat.key, org.json.JSONObject().put("style", feel.style).put("speed", feel.speed.toDouble()).put("b", feel.damping.toDouble())
+            .put("s", feel.stiffness.toDouble()).put("p", feel.points).put("d", feel.ms))
+        return s.copy(motionParts = j.toString())
+    }
+
+    /** Whether this part animates at all. */
+    fun on(cat: Cat, s: Settings = Hub.settings.value) = enabled(s) && feel(cat, s).style != "off" && !(cat == Cat.PAGES && s.transition == "none")
 
     private val easingCache = java.util.concurrent.ConcurrentHashMap<String, CurveEasing>()
-    fun easing(points: String) = easingCache.getOrPut(points) { CurveEasing.parse(points) }
-
-    fun <T> spec(cat: Cat, s: Settings = Hub.settings.value, scale: Float = 1f): FiniteAnimationSpec<T> = when {
-        !enabled(s) -> snap()
-        s.motion == "curve" -> curveFor(cat, s).let { (p, d) -> androidx.compose.animation.core.tween((d * scale).toInt(), easing = easing(p)) }
-        else -> params(s)?.let { spring(it.damping, it.stiffness) } ?: snap()
+    fun easing(points: String): CurveEasing {
+        if (easingCache.size > 60) easingCache.clear()   // dragging a dot makes a new curve every frame
+        return easingCache.getOrPut(points) { CurveEasing.parse(points) }
     }
 
-    /** Spring settings, or null when motion is off or you're using your own curve. */
-    fun params(s: Settings = Hub.settings.value): SpringParams? = if (systemMotionOff()) null else when (s.motion) {
-        "off", "curve" -> null
-        "custom" -> SpringParams(s.springDamping, s.springStiffness)
-        else -> presets[s.motion] ?: presets.getValue("ios")
+    /** The spring this part really plays with its speed counted in, or null when it's off or a curve. */
+    fun spring(cat: Cat, s: Settings = Hub.settings.value, pop: Boolean = cat.pop): SpringParams? {
+        if (!on(cat, s)) return null
+        val f = feel(cat, s)
+        val p = when (f.style) { "curve" -> return null; "custom" -> SpringParams(f.damping, f.stiffness); else -> presets[f.style] ?: presets.getValue("ios") }
+        val damping = when {
+            pop -> (p.damping * 0.7f).coerceAtLeast(0.35f)
+            // Whole pages wobbling is too much, unless you picked that for pages yourself
+            cat == Cat.PAGES && !isOwn(cat, s) -> p.damping.coerceAtLeast(0.9f)
+            else -> p.damping
+        }
+        return SpringParams(damping, p.stiffness * f.speed * f.speed)
     }
 
-    fun <T> spec(s: Settings = Hub.settings.value): FiniteAnimationSpec<T> = when {
-        !enabled(s) -> snap()
-        s.motion == "curve" -> androidx.compose.animation.core.tween(s.curveDuration, easing = easing(s.curvePoints))
-        else -> params(s)?.let { spring(it.damping, it.stiffness) } ?: snap()
+    /** A fixed length (for things that can't be a spring), scaled by this part's speed. */
+    fun ms(base: Int, cat: Cat, s: Settings = Hub.settings.value): Int =
+        if (!on(cat, s)) 0 else feel(cat, s).let { f -> if (f.style == "curve") base else (base / f.speed).toInt() }
+
+    inline fun <reified T> spec(cat: Cat = Cat.ALL, s: Settings = Hub.settings.value): FiniteAnimationSpec<T> = make(cat, s, false, rest<T>())
+
+    /** Slightly bouncier version for small things that jump in (reactions, bubbles, menus). */
+    inline fun <reified T> popSpec(cat: Cat = Cat.REACTIONS, s: Settings = Hub.settings.value): FiniteAnimationSpec<T> = make(cat, s, true, rest<T>())
+
+    /**
+     * How close to the end counts as finished. Compose's default for a plain number is 1%, which on something
+     * that slides a whole screen is a visible 10-pixel jump at the very end. Distances stop within a pixel,
+     * instead of crawling on for another second and keeping both screens alive.
+     */
+    @PublishedApi @Suppress("UNCHECKED_CAST")
+    internal inline fun <reified T> rest(): T? = when (T::class) {
+        Float::class -> 0.0008f
+        IntOffset::class -> IntOffset.VisibilityThreshold
+        IntSize::class -> IntSize.VisibilityThreshold
+        Dp::class -> Dp.VisibilityThreshold
+        androidx.compose.ui.geometry.Rect::class -> androidx.compose.ui.geometry.Rect.VisibilityThreshold
+        else -> null
+    } as T?
+
+    @PublishedApi
+    internal fun <T> make(cat: Cat, s: Settings, pop: Boolean, rest: T?): FiniteAnimationSpec<T> {
+        if (!on(cat, s)) return snap()
+        spring(cat, s, pop)?.let { return spring(it.damping, it.stiffness, rest) }
+        val f = feel(cat, s)
+        return androidx.compose.animation.core.tween(if (pop && cat == Cat.REACTIONS) (f.ms * 0.8f).toInt() else f.ms, easing = easing(f.points))
     }
 
-    /** Slightly bouncier version for small pops (reactions, bubbles). */
-    fun <T> popSpec(s: Settings = Hub.settings.value): FiniteAnimationSpec<T> = when {
-        !enabled(s) -> snap()
-        s.motion == "curve" -> curveFor(Cat.REACTIONS, s).let { (p, d) -> androidx.compose.animation.core.tween((d * 0.8f).toInt(), easing = easing(p)) }
-        else -> params(s)?.let { spring((it.damping * 0.7f).coerceAtLeast(0.35f), it.stiffness) } ?: snap()
+    /** What this part plays, as heights over time (1 = arrived), for the settings graph. */
+    fun graph(cat: Cat, s: Settings, seconds: Float, steps: Int = 120): List<Float> {
+        if (!on(cat, s)) return List(steps + 1) { 1f }
+        spring(cat, s)?.let { return curve(it, seconds, steps) }
+        val f = feel(cat, s); val e = easing(f.points)
+        return (0..steps).map { i -> e.transform((seconds * 1000f * i / steps / f.ms.coerceAtLeast(1)).coerceAtMost(1f)) }
     }
 
     /** Position over time (0..1 target) for the settings graph. Damped spring, starting at 0. */
@@ -210,11 +297,50 @@ object SendSound {
 
 fun pressScaleModifier(source: MutableInteractionSource): Modifier = Modifier.pressScale(source, 0.92f)
 
-/** Press-to-shrink feel for tappable things. */
+/** Press-to-shrink feel for tappable things: goes in quickly, springs back out. */
 fun Modifier.pressScale(source: MutableInteractionSource, scale: Float = 0.95f): Modifier = composed {
     val pressed by source.collectIsPressedAsState()
-    val s by animateFloatAsState(if (pressed) scale else 1f, Motion.spec(), label = "press")
-    graphicsLayer { scaleX = s; scaleY = s }
+    val to = 1f - (1f - scale) * Hub.settings.value.pressDepth
+    val s = animateFloatAsState(if (pressed) to else 1f, if (pressed) Motion.spec(Motion.Cat.BUTTONS) else Motion.popSpec(Motion.Cat.BUTTONS), label = "press")
+    graphicsLayer { scaleX = s.value; scaleY = s.value }
+}
+
+/** A whole animation setup you can save, bring back, or reset. */
+object MotionSetup {
+    val keys = listOf("motion", "motionLast", "motionSpeed", "motionParts", "springDamping", "springStiffness", "curvePoints", "curveDuration",
+        "transition", "foldIntensity", "tabAnim", "bubbleAnim", "menuStyle", "menuBlur", "pressDepth", "animatedReactions")
+
+    fun save(s: Settings, name: String): Settings {
+        val now = s.toJson(); val one = org.json.JSONObject().put("name", name)
+        keys.forEach { one.put(it, now.get(it)) }
+        val all = org.json.JSONArray()
+        list(s).filter { it.optString("name") != name }.forEach { all.put(it) }   // same name = replace it
+        return s.copy(motionSetups = all.put(one).toString())
+    }
+
+    fun list(s: Settings): List<org.json.JSONObject> =
+        runCatching { org.json.JSONArray(s.motionSetups).let { a -> (0 until a.length()).map { a.getJSONObject(it) } } }.getOrDefault(emptyList())
+
+    fun apply(s: Settings, setup: org.json.JSONObject): Settings {
+        val j = s.toJson()
+        keys.forEach { if (setup.has(it)) j.put(it, setup.get(it)) }
+        return Settings.fromJson(j)
+    }
+
+    fun delete(s: Settings, name: String): Settings =
+        s.copy(motionSetups = org.json.JSONArray(list(s).filter { it.optString("name") != name }).toString())
+
+    /** [setup] is what you're using right now. */
+    fun matches(s: Settings, setup: org.json.JSONObject): Boolean {
+        val now = s.toJson()
+        return keys.all { k ->
+            val a = setup.opt(k); val b = now.opt(k)
+            // 1.0 is saved as 1, so numbers are compared as numbers
+            a == null || (if (a is Number && b is Number) a.toFloat() == b.toFloat() else a == b)
+        }
+    }
+
+    fun reset(s: Settings): Settings = apply(s, Settings().toJson())
 }
 
 // ---------------- Screen effects (only on your screen) ----------------
@@ -302,31 +428,3 @@ fun EffectOverlay(effect: Effect, onDone: () -> Unit) {
         }
     }
 }
-
-/** Spring response graph for the motion settings. */
-@Composable
-fun SpringGraph(p: Motion.SpringParams?, color: Color, grid: Color, modifier: Modifier) {
-    val pts = remember(p) { p?.let { Motion.curve(it) } }
-    Canvas(modifier) {
-        val w = size.width; val h = size.height
-        val top = h * 0.15f; val base = h * 0.9f
-        fun yOf(v: Float) = base - (base - top) * (v / 1.3f).coerceIn(-0.1f, 1.1f) * 1.3f / 1.3f
-        // target line + axis
-        drawLine(grid, Offset(0f, yOf(1f)), Offset(w, yOf(1f)), 2f)
-        drawLine(grid, Offset(0f, base), Offset(w, base), 2f)
-        if (pts == null) {
-            drawLine(color, Offset(0f, base), Offset(2f, base), 6f)
-            drawLine(color, Offset(2f, yOf(1f)), Offset(w, yOf(1f)), 6f)
-            return@Canvas
-        }
-        val path = Path()
-        pts.forEachIndexed { i, v ->
-            val x = w * i / (pts.size - 1); val y = yOf(v)
-            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-        }
-        drawPath(path, color, style = Stroke(width = 6f))
-    }
-}
-
-
-@Suppress("unused") private val keepSpring = Spring.DampingRatioNoBouncy

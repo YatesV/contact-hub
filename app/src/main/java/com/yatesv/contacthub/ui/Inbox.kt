@@ -316,7 +316,7 @@ fun InboxScreen(mode: InboxMode = InboxMode.NORMAL) {
         },
     ) { pad ->
         // Blur the list back when a long-press action dialog is up, so it reads as lifted in front
-        Column(Modifier.padding(pad).fillMaxSize().recedeBehind(ConvMenu.open != null || snoozeFor != null || folderFor != null, settings.foldIntensity)) {
+        Column(Modifier.padding(pad).fillMaxSize().recedeBehind(ConvMenu.open != null || snoozeFor != null || folderFor != null, settings.menuBlur)) {
             if (mode == InboxMode.NORMAL) UpdateBanner()
             androidx.compose.animation.AnimatedVisibility(banner.isNotBlank()) { Banner(banner) { Hub.banner.value = "" } }
             // ✕ hides these until the message changes / Orbit restarts
@@ -358,7 +358,7 @@ fun InboxScreen(mode: InboxMode = InboxMode.NORMAL) {
                         })
                     }
                     items(list, key = { it.key }) { r ->
-                        Box(Modifier.animateItem(fadeInSpec = Motion.spec(), fadeOutSpec = Motion.spec(), placementSpec = Motion.spec())) {
+                        Box(listItemMotion()) {
                           SwipeRow(r, settings.swipeLeft, settings.swipeRight) {
                             ConvItem(r, onClick = { ChatCache.preload(r.key); Nav.go(Screen.Chat(r.key)) }, onLong = { openMenu(r) },
                                 onBounds = { rowBounds[r.key] = it })
@@ -457,7 +457,7 @@ private fun SwipeRow(r: ConvRow, left: String, right: String, content: @Composab
             val toRight = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
             if (state.dismissDirection != SwipeToDismissBoxValue.Settled) {
                 val look = swipeLook(if (toRight) right else left, r)
-                val pop by androidx.compose.animation.core.animateFloatAsState(if (armed) 1.15f else 0.8f, Motion.popSpec(), label = "swipe icon")
+                val pop by androidx.compose.animation.core.animateFloatAsState(if (armed) 1.15f else 0.8f, Motion.popSpec(Motion.Cat.BUTTONS), label = "swipe icon")
                 Box(Modifier.fillMaxSize().background(look.color).padding(horizontal = 22.dp),
                     contentAlignment = if (toRight) Alignment.CenterStart else Alignment.CenterEnd) {
                     Column(Modifier.graphicsLayer { scaleX = pop; scaleY = pop }, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -476,8 +476,8 @@ private fun UnreadBadge(r: ConvRow, modifier: Modifier = Modifier) {
     // Keeps the last number while it shrinks away, instead of flashing 0
     val shown = remember { androidx.compose.runtime.mutableIntStateOf(r.unreadCount) }
     if (r.unread) shown.intValue = r.unreadCount.coerceAtLeast(1)
-    androidx.compose.animation.AnimatedVisibility(r.unread, modifier, enter = androidx.compose.animation.scaleIn(Motion.popSpec()) + androidx.compose.animation.fadeIn(),
-        exit = androidx.compose.animation.scaleOut(Motion.spec()) + androidx.compose.animation.fadeOut()) {
+    androidx.compose.animation.AnimatedVisibility(r.unread, modifier, enter = androidx.compose.animation.scaleIn(Motion.popSpec(Motion.Cat.LISTS)) + androidx.compose.animation.fadeIn(),
+        exit = androidx.compose.animation.scaleOut(Motion.spec(Motion.Cat.LISTS)) + androidx.compose.animation.fadeOut()) {
         Box(Modifier.heightIn(min = 20.dp).widthIn(min = 20.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).padding(horizontal = 6.dp),
             contentAlignment = Alignment.Center) {
             Text(if (shown.intValue > 99) "99+" else "${shown.intValue}", color = MaterialTheme.colorScheme.onPrimary,
@@ -501,7 +501,7 @@ fun SearchPill(onClick: () -> Unit) {
 @Composable
 fun Pill(label: String, selected: Boolean, onClick: () -> Unit) {
     val bg by androidx.compose.animation.animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh, Motion.spec(), label = "pill")
+        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh, Motion.spec(Motion.Cat.BUTTONS), label = "pill")
     Text(label, color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
         style = MaterialTheme.typography.labelLarge,
         modifier = Modifier.clip(RoundedCornerShape(50)).background(bg)

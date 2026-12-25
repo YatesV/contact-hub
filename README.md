@@ -10,7 +10,7 @@ Open this on your phone and install it:
 
 Every push to `main` builds a new APK. New versions install over the old one and keep your data.
 
-## First-time setup (in the app: Settings → Setup & permissions)
+## First-time setup (in the app: Settings → Help & developer → Setup wizard)
 1. Allow permissions (texts, contacts, calls, notifications)
 2. **Allow restricted settings**: App info → ⋮ → Allow restricted settings (needed for 3 and 4)
 3. Notification access → Orbit
@@ -41,8 +41,8 @@ Keep **Google Messages as the default texting app**. Orbit sends through it, so 
 - **Smart**: smart replies (on-device, or in your style with a Grok/OpenAI key), "Catch me up" summaries, translate any message, voice messages to text, snooze chats, search inside a chat (links / photos / codes), repeating scheduled texts, pinned messages
 - **People**: birthday reminders with a one-tap text, "haven't talked in a while" check-ins, relationship history (texting since, best streak, who texts more), contact groups with colors and sounds, call notes, spam caller warnings
 - **Location**: "text when I arrive", today's Life360 trail on contact pages, Life360 people on the mock map
-- **Extras**: 4 app icons (Settings → Look & feel), one-person home screen widgets, text from your laptop over Wi-Fi, quick replies on your watch, shake to hide
-- **Mock location** (Settings → Developer): fake GPS for single points or routes that follow real roads (slows for turns, speed presets + slider in mph, stay / stop / loop / back and forth at the end), favorites, recent, scheduled starts, pause/stop from the notification, Quick Settings tile, resumes after a restart. Needs Developer options → Select mock location app → Orbit (the app walks you through it). Maps are Mapbox with a free token, or OpenStreetMap without one. Details: `docs/mock-location.md`
+- **Extras**: 4 app icons (Settings → Look), one-person home screen widgets, text from your laptop over Wi-Fi, quick replies on your watch, shake to hide
+- **Mock location** (Settings → Help & developer → Developer): fake GPS for single points or routes that follow real roads (slows for turns, speed presets + slider in mph, stay / stop / loop / back and forth at the end), favorites, recent, scheduled starts, pause/stop from the notification, Quick Settings tile, resumes after a restart. Needs Developer options → Select mock location app → Orbit (the app walks you through it). Maps are Mapbox with a free token, or OpenStreetMap without one. Details: `docs/mock-location.md`
 
 ## Known limits
 - No public RCS API exists. The RCS sender depends on how Google/Samsung Messages' screens are built, so their updates can break it. SMS fallback keeps 1-on-1 texting working.

@@ -66,7 +66,7 @@ fun AlphaSlider(letters: List<Char>, modifier: Modifier = Modifier, onLetter: (I
     var at by remember { mutableIntStateOf(0) }
     var touching by remember { mutableStateOf(false) }
     var height by remember { mutableIntStateOf(1) }
-    val bubble by animateFloatAsState(if (touching) 1f else 0f, Motion.popSpec(), label = "letter")
+    val bubble by animateFloatAsState(if (touching) 1f else 0f, Motion.popSpec(Motion.Cat.BUTTONS), label = "letter")
     // Short screens: shrink the letters instead of cutting the alphabet off
     val rowDp = with(density) { (height / letters.size.coerceAtLeast(1)).toDp() }
     val font = minOf(11f, rowDp.value * 0.78f / density.fontScale).coerceAtLeast(5f)

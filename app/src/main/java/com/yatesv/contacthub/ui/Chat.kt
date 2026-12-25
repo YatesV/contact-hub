@@ -474,7 +474,7 @@ fun ChatScreen(key: String, onBack: () -> Unit = { Nav.back() }) {
             }
             val iosMenu = selected != null && settings.menuStyle == "ios"
             // The chat recedes behind the lifted bubble with an animated depth-blur, matching the Fold transition
-            Column(Modifier.fillMaxSize().imePadding().recedeBehind(iosMenu, settings.foldIntensity)) {
+            Column(Modifier.fillMaxSize().imePadding().recedeBehind(iosMenu, settings.menuBlur)) {
                 val real = data?.msgs.orEmpty()
                 // Your queued messages show faded (or red if they failed) until the real one appears
                 val waiting = queue.filter { q -> q.key == key && real.none { it.outgoing && it.body.trim() == q.body && it.date >= q.created - 60_000 } }
@@ -557,10 +557,10 @@ fun ChatScreen(key: String, onBack: () -> Unit = { Nav.back() }) {
                         onDragEnd = {
                             val t = target
                             if (t != null && swipe.value > replyMax * 0.6f) liveMsgs.firstOrNull { it.key == t }?.let { replyTo = it; Haptics.confirm(view); runCatching { focus.requestFocus() } }
-                            scope.launch { reveal.animateTo(0f, Motion.spec()) }
-                            scope.launch { swipe.animateTo(0f, Motion.spec()) }
+                            scope.launch { reveal.animateTo(0f, Motion.spec(Motion.Cat.BUBBLES)) }
+                            scope.launch { swipe.animateTo(0f, Motion.spec(Motion.Cat.BUBBLES)) }
                         },
-                        onDragCancel = { scope.launch { reveal.animateTo(0f, Motion.spec()) }; scope.launch { swipe.animateTo(0f, Motion.spec()) } },
+                        onDragCancel = { scope.launch { reveal.animateTo(0f, Motion.spec(Motion.Cat.BUBBLES)) }; scope.launch { swipe.animateTo(0f, Motion.spec(Motion.Cat.BUBBLES)) } },
                     ) { change, dx ->
                         change.consume()
                         total += dx
@@ -580,7 +580,7 @@ fun ChatScreen(key: String, onBack: () -> Unit = { Nav.back() }) {
                         val newer = reversed.getOrNull(i - 1)
                         val first = older == null || older.outgoing != m.outgoing || older.sender != m.sender || m.date - older.date > 300_000
                         val last = newer == null || newer.outgoing != m.outgoing || newer.sender != m.sender || newer.date - m.date > 300_000
-                        Column(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = Motion.spec())
+                        Column(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = Motion.spec(Motion.Cat.BUBBLES))
                             .background(if (m.key in picked) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent)) {
                             if (older == null || !sameDay(older.date, m.date)) DateChip(m.date)
                             Box(Modifier.fillMaxWidth()) {
@@ -693,8 +693,8 @@ fun ChatScreen(key: String, onBack: () -> Unit = { Nav.back() }) {
                                 VoiceButton(enabled = true, onNeedPermission = { micPerm.launch(android.Manifest.permission.RECORD_AUDIO) }) { f -> sendFile(f) }
                             }
                             androidx.compose.animation.AnimatedVisibility(text.isNotBlank(),
-                                enter = androidx.compose.animation.scaleIn(Motion.popSpec()) + androidx.compose.animation.fadeIn(),
-                                exit = androidx.compose.animation.scaleOut(Motion.spec()) + androidx.compose.animation.fadeOut()) {
+                                enter = androidx.compose.animation.scaleIn(Motion.popSpec(Motion.Cat.BUTTONS)) + androidx.compose.animation.fadeIn(),
+                                exit = androidx.compose.animation.scaleOut(Motion.spec(Motion.Cat.BUTTONS)) + androidx.compose.animation.fadeOut()) {
                                 Box(Modifier.padding(4.dp).size(32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
                                     .clickable(onClickLabel = "Send") { send() }, contentAlignment = Alignment.Center) {
                                     Icon(Icons.Default.ArrowUpward, "Send", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(20.dp))
@@ -925,7 +925,7 @@ internal fun Bubble(
     val pop = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(bursts) {
         if (bursts == 0) return@LaunchedEffect
-        launch { bounce.snapTo(0.9f); bounce.animateTo(1f, Motion.popSpec()) }
+        launch { bounce.snapTo(0.9f); bounce.animateTo(1f, Motion.popSpec(Motion.Cat.BUBBLES)) }
         pop.snapTo(0f)
         pop.animateTo(1f, androidx.compose.animation.core.tween(650))
         pop.snapTo(0f)

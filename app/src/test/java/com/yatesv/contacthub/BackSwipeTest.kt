@@ -29,7 +29,7 @@ class BackSwipeTest {
     private val chatKey = "3375550101"
 
     private fun settle(ms: Long = 1500) { repeat((ms / 50).toInt()) { rule.mainClock.advanceTimeBy(50); Thread.sleep(5) } }
-    private fun onUi(block: () -> Unit) { rule.runOnUiThread(block); rule.mainClock.advanceTimeByFrame() }
+    private fun onUi(block: () -> Unit) { rule.runOnUiThread(block); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.advanceTimeByFrame() }
     private val dispatcher get() = rule.activity.onBackPressedDispatcher
     private fun ev(p: Float) = BackEventCompat(10f, 500f, p, BackEventCompat.EDGE_LEFT)
 
@@ -115,5 +115,25 @@ class BackSwipeTest {
         swipe(0.3f, commit = false); settle()
         assertEquals(Screen.Chat(chatKey), Nav.top)
         assertTrue(chatShown())
+    }
+
+    /** Every page style has to land on the right page, whether you tap, swipe back or let go early. */
+    @Test fun everyPageStyleLandsRight() {
+        start(listOf(Screen.Tabs))
+        com.yatesv.contacthub.ui.pageStyles.map { it.first }.forEach { style ->
+            Hub.settings.update { it.copy(transition = style) }; settle(100)
+            onUi { Nav.go(Screen.Chat(chatKey)) }; settle()
+            assertTrue("$style: chat didn't open", chatShown())
+            assertFalse("$style: the page underneath was never removed", shown("Search"))
+            swipe(0.2f, 0.4f, commit = false); settle()
+            assertTrue("$style: letting go early left the chat", chatShown())
+            assertEquals(Screen.Chat(chatKey), Nav.top)
+            swipe(0.3f, 0.7f, commit = true); settle()
+            assertFalse("$style: chat still there after swiping back", chatShown())
+            assertTrue("$style: inbox missing after swiping back", shown("Search"))
+            onUi { Nav.go(Screen.Chat(chatKey)) }; settle(100); onUi { Nav.back() }; settle()
+            assertFalse("$style: chat still there after a quick back", chatShown())
+        }
+        Hub.settings.update { it.copy(transition = "fold") }
     }
 }

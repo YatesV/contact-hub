@@ -115,6 +115,7 @@ import com.yatesv.contacthub.ui.Avatar
 import com.yatesv.contacthub.ui.Haptics
 import com.yatesv.contacthub.ui.HubTheme
 import com.yatesv.contacthub.ui.Motion
+import com.yatesv.contacthub.ui.useFastestScreen
 import kotlinx.coroutines.delay
 
 /** The in-call screen. */
@@ -122,6 +123,7 @@ class CallActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        useFastestScreen(com.yatesv.contacthub.Hub.settings.value.highRefresh)
         setContent {
             HubTheme {
                 val ui by CallManager.ui.collectAsState()
@@ -231,7 +233,7 @@ internal fun CallScreen(c: CallUi) {
 
             // ---- Who
             // The photo steps aside for the keypad so everything still fits
-            AnimatedVisibility(!keypad, enter = expandVertically(Motion.spec()) + scaleIn(Motion.spec()) + fadeIn(), exit = shrinkVertically(Motion.spec()) + scaleOut(Motion.spec()) + fadeOut()) {
+            AnimatedVisibility(!keypad, enter = expandVertically(Motion.spec(Motion.Cat.CALLS)) + scaleIn(Motion.spec(Motion.Cat.CALLS)) + fadeIn(), exit = shrinkVertically(Motion.spec(Motion.Cat.CALLS)) + scaleOut(Motion.spec(Motion.Cat.CALLS)) + fadeOut()) {
             Box(Modifier.padding(bottom = 20.dp), contentAlignment = Alignment.Center) {
                 if (ringing || dialing) PulseRings(if (ringing) Green else accent)
                 if (conference) Avatar("+${c.participants.size}", null, 128.dp, group = true)
@@ -292,7 +294,7 @@ internal fun CallScreen(c: CallUi) {
             // ---- Bottom panel. Each one leaves room for the call button, which floats on top so it can glide between them.
             val panel = when { ringing -> Panel.RINGING; ended -> Panel.ENDED; keypad -> Panel.KEYPAD; else -> Panel.CONTROLS }
             AnimatedContent(panel, transitionSpec = {
-                (fadeIn(Motion.spec()) + slideInVertically(Motion.spec()) { it / 8 }) togetherWith fadeOut(tween(120)) using SizeTransform(clip = false)
+                (fadeIn(Motion.spec(Motion.Cat.CALLS)) + slideInVertically(Motion.spec(Motion.Cat.CALLS)) { it / 8 }) togetherWith fadeOut(tween(120)) using SizeTransform(clip = false)
             }, contentAlignment = Alignment.BottomCenter, label = "panel") { p ->
                 when (p) {
                     Panel.RINGING -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -463,8 +465,8 @@ private fun PulseRings(color: Color) {
 private fun Control(icon: ImageVector, label: String, on: Boolean, onColor: Color = Color.White, enabled: Boolean = true, badge: Boolean = false, onClick: () -> Unit) {
     val view = androidx.compose.ui.platform.LocalView.current
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val fill by animateFloatAsState(if (on) 1f else 0f, Motion.spec(), label = "fill")
-    val shown by animateFloatAsState(if (enabled) 1f else 0.35f, Motion.spec(), label = "enabled")
+    val fill by animateFloatAsState(if (on) 1f else 0f, Motion.spec(Motion.Cat.CALLS), label = "fill")
+    val shown by animateFloatAsState(if (enabled) 1f else 0.35f, Motion.spec(Motion.Cat.CALLS), label = "enabled")
     val tint = lerp(Color.White, if (onColor == Color.White) Color.Black else Color.White, fill.coerceIn(0f, 1f))
     Column(Modifier.width(92.dp).graphicsLayer { alpha = shown }, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(74.dp).then(com.yatesv.contacthub.ui.pressScaleModifier(src)).clip(CircleShape).background(Glass)

@@ -9,19 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import android.net.Uri
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedContentTransitionScope
-import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
@@ -49,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.fragment.app.FragmentActivity
 import com.yatesv.contacthub.Hub
 import com.yatesv.contacthub.data.Phone
@@ -91,7 +80,7 @@ object Nav {
     var backSwipe by mutableStateOf(false)
     /** Which back swipe is current; an older one finishing late must not clear a newer one's flag. */
     var backGen = 0
-    fun go(s: Screen) { forward = true; stack.add(s) }
+    fun go(s: Screen) { if (s is Screen.SettingsPage) SettingsPlace.forget(s.page); forward = true; stack.add(s) }
     /** Open a chat scrolled to one message (from Search / Starred): msg key, text and time to find it by. */
     data class Jump(val msgKey: String, val body: String, val date: Long)
     val jumps = java.util.concurrent.ConcurrentHashMap<String, Jump>()
@@ -123,6 +112,7 @@ class MainActivity : FragmentActivity() {
             HubTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     val s by Hub.settings.flow.collectAsState()
+                    androidx.compose.runtime.LaunchedEffect(s.highRefresh) { useFastestScreen(s.highRefresh) }
                     when {
                         !s.onboarded || s.setupVersion < SETUP_VERSION -> SetupWizard(first = !s.onboarded)
                         Nav.locked -> LockScreen(this) {
@@ -231,6 +221,16 @@ class MainActivity : FragmentActivity() {
     }
 }
 
+/** Asks for the screen's fastest refresh rate at the resolution it's using (120 Hz on an S24), or leaves it to the phone. */
+fun android.app.Activity.useFastestScreen(on: Boolean) = com.yatesv.contacthub.data.safely("Refresh rate") {
+    @Suppress("DEPRECATION") val d = windowManager.defaultDisplay
+    val saving = getSystemService(android.os.PowerManager::class.java).isPowerSaveMode
+    val want = if (!on || saving) 0 else d.supportedModes.filter { it.physicalWidth == d.mode.physicalWidth && it.physicalHeight == d.mode.physicalHeight }
+        .maxByOrNull { it.refreshRate }?.modeId ?: 0
+    val a = window.attributes
+    if (a.preferredDisplayModeId != want) { a.preferredDisplayModeId = want; window.attributes = a }
+}
+
 private fun Uri.getQueryParameterSafe(k: String): String? =
     runCatching { Uri.parse("x://y?" + schemeSpecificPart.substringAfter('?', "")).getQueryParameter(k) }.getOrNull()
 
@@ -277,8 +277,11 @@ fun AppRoot() {
     // back, and if an animation was interrupted halfway. Runs here, not in the gesture, so cancelling
     // a gesture can't strand the transition on the wrong screen.
     androidx.compose.runtime.LaunchedEffect(Nav.top, Nav.backSwipe) {
+        // Finishing a swipe: keep the speed it was going and ease into place, instead of gliding on evenly and stopping dead
+        val ease = if (screens.targetState == Nav.top && s.transition != "fold")
+            androidx.compose.animation.core.tween<Float>(Motion.ms(260, Motion.Cat.PAGES, s), easing = androidx.compose.animation.core.LinearOutSlowInEasing) else null
         if (!Nav.backSwipe && (screens.targetState != Nav.top || screens.currentState != Nav.top))
-            runCatching { screens.animateTo(Nav.top) }.onFailure { if (it is kotlin.coroutines.cancellation.CancellationException) throw it; screens.snapTo(Nav.top) }
+            runCatching { screens.animateTo(Nav.top, ease) }.onFailure { if (it is kotlin.coroutines.cancellation.CancellationException) throw it; screens.snapTo(Nav.top) }
     }
     val screensTransition = androidx.compose.animation.core.rememberTransition(screens, label = "screens")
     AppOpenFold(enabled = s.transition == "fold" && Motion.enabled(s), intensity = s.foldIntensity) {
@@ -289,12 +292,11 @@ fun AppRoot() {
     androidx.compose.animation.SharedTransitionLayout(Modifier.fillMaxSize().onPlaced { if (!sharedReady) sharedReady = true }) {
     val shared = this
     screensTransition.AnimatedContent(
-        transitionSpec = { screenTransition(s, Nav.forward) },
+        transitionSpec = { pageTransition(s, Nav.forward, Nav.backSwipe) },
         modifier = Modifier.fillMaxSize(),
     ) { top ->
         androidx.compose.runtime.CompositionLocalProvider(LocalSharedScope provides (if (sharedReady) shared else null), LocalScreenScope provides this) {
-        val foldMod = if (s.transition == "fold" && Motion.enabled(s)) Modifier.foldScreen(this, Nav.forward, s.foldIntensity) else Modifier
-        Box(Modifier.fillMaxSize().then(foldMod).background(MaterialTheme.colorScheme.background)) {
+        Box(Modifier.fillMaxSize().pageLayer(this, s, Nav.forward, Nav.backSwipe).background(MaterialTheme.colorScheme.background)) {
         when (top) {
             Screen.Tabs -> Tabs()
             is Screen.Chat -> ChatScreen(top.key)
@@ -323,33 +325,6 @@ fun AppRoot() {
     MediaViewerOverlay()
 }
 
-/** iOS-style push: new screen slides in from the right, old one slides a bit left and dims. */
-private fun AnimatedContentTransitionScope<Screen>.screenTransition(s: com.yatesv.contacthub.data.Settings, forward: Boolean): ContentTransform {
-    if (!Motion.enabled(s)) return fadeIn(snap()) togetherWith fadeOut(snap())
-    val p = Motion.params(s)
-    // A back swipe scrubs the transition, so it must be linear: the screen stays exactly under your finger
-    val swipe = Nav.backSwipe
-    fun <T> lin() = androidx.compose.animation.core.tween<T>(BACK_SWIPE_MS, easing = androidx.compose.animation.core.LinearEasing)
-    // Pages shouldn't wobble sideways, so slides use a calmer version of the spring
-    val offset: androidx.compose.animation.core.FiniteAnimationSpec<IntOffset> = if (swipe) lin() else p?.let { spring(it.damping.coerceAtLeast(0.9f), it.stiffness) } ?: Motion.spec(Motion.Cat.PAGES, s)
-    val fade: androidx.compose.animation.core.FiniteAnimationSpec<Float> = if (swipe) lin() else p?.let { spring(1f, it.stiffness) } ?: Motion.spec(Motion.Cat.PAGES, s)
-    val scale: androidx.compose.animation.core.FiniteAnimationSpec<Float> = if (swipe) lin() else Motion.spec(Motion.Cat.PAGES, s)
-    return when (s.transition) {
-        // Fold: the fade here gives the timing + see-through; the 3D tilt + blur is added per-screen by Modifier.foldScreen
-        "fold" -> {
-            val f = androidx.compose.animation.core.tween<Float>(FOLD_DURATION_MS, easing = if (swipe) androidx.compose.animation.core.LinearEasing else androidx.compose.animation.core.FastOutSlowInEasing)
-            (fadeIn(f) togetherWith fadeOut(f)).apply { targetContentZIndex = if (forward) 1f else 0f }
-        }
-        "fade" -> fadeIn(fade) togetherWith fadeOut(fade)
-        "zoom" -> (scaleIn(scale, 0.92f) + fadeIn(fade)) togetherWith (scaleOut(scale, 1.05f) + fadeOut(fade))
-        else -> if (forward) {
-            slideInHorizontally(offset) { it } togetherWith (slideOutHorizontally(offset) { -it / 3 } + fadeOut(fade, 0.6f))
-        } else {
-            (slideInHorizontally(offset) { -it / 3 } + fadeIn(fade, 0.6f)) togetherWith slideOutHorizontally(offset) { it }
-        }.apply { targetContentZIndex = if (forward) 1f else 0f }
-    }
-}
-
 @Composable
 private fun Tabs() {
     val s by Hub.settings.flow.collectAsState()
@@ -366,10 +341,14 @@ private fun Tabs() {
                     Triple("settings", "Settings", Icons.Default.Settings),
                 ).forEach { (id, label, icon) ->
                     NavigationBarItem(
-                        selected = Nav.tab == id, onClick = { if (Nav.tab != id) Haptics.tap(view); Nav.tab = id },
+                        selected = Nav.tab == id, onClick = { if (Nav.tab != id) Haptics.tap(view); if (id == "settings" && Nav.tab != id) SettingsPlace.startOver(); Nav.tab = id },
                         icon = {
+                            // The tab you're on sits a touch bigger, and pops into it
+                            val size = androidx.compose.animation.core.animateFloatAsState(if (Nav.tab == id) 1.14f else 1f, Motion.popSpec(Motion.Cat.TABS), label = "tab icon")
+                            Box(Modifier.graphicsLayer { scaleX = size.value; scaleY = size.value }) {
                             if (id == "settings") Box { Icon(icon, label); MockIndicatorDot(Modifier.align(androidx.compose.ui.Alignment.TopEnd).offset(x = 6.dp, y = (-4).dp)) }
                             else Icon(icon, label)
+                            }
                         },
                         label = if (s.navLabels) ({ Text(label, style = MaterialTheme.typography.labelSmall) }) else null,
                         colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
@@ -385,11 +364,7 @@ private fun Tabs() {
     ) { pad ->
         val order = listOf("messages", "contacts", "phone", "settings")
         AnimatedContent(Nav.tab, Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad), label = "tabs", transitionSpec = {
-            // Slide a little in the direction of the tab you picked, with a cross-fade
-            val dir = if (order.indexOf(targetState) > order.indexOf(initialState)) 1 else -1
-            if (!Motion.enabled()) fadeIn(snap()) togetherWith fadeOut(snap())
-            else (slideInHorizontally(Motion.spec()) { it / 10 * dir } + fadeIn(Motion.spec()) + scaleIn(Motion.spec(), 0.98f)) togetherWith
-                (slideOutHorizontally(Motion.spec()) { -it / 10 * dir } + fadeOut(Motion.spec()))
+            tabTransition(s, if (order.indexOf(targetState) > order.indexOf(initialState)) 1 else -1)
         }) { tab ->
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                 when (tab) {

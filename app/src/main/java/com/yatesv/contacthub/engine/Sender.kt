@@ -167,7 +167,7 @@ object Sender {
         HubLog.d("Send", "falling back: $why")
         // 3. Plain SMS, 1-on-1 only. Splitting a group into separate texts would look wrong.
         if (addresses.size != 1) {
-            val err = "Group text not sent: $why. Fix it in Settings > Setup, or switch to Orbit mode."
+            val err = "Group text not sent: $why. Fix it in Settings > Help & developer > Setup wizard, or switch to Orbit mode."
             Notifier.status(ctx, 7101, "Group text not sent", err)
             return SendResult(false, Route.NONE, err)
         }

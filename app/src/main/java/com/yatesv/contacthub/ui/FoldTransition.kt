@@ -17,9 +17,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.util.lerp
@@ -93,15 +91,25 @@ fun Modifier.foldScreen(scope: AnimatedVisibilityScope, forward: Boolean, intens
 
 /**
  * Content recedes with an animated depth-blur while something is lifted in front of it (a long-press
- * menu, an action dialog). Same depth language as the Fold transition, scaled by fold intensity.
+ * menu, an action dialog). [amount] is the "Blur behind menus" setting: 0 = none, 1 = strong.
+ * Everything happens while drawing, so the list or chat behind isn't rebuilt on every frame.
  */
 @Composable
-fun Modifier.recedeBehind(active: Boolean, intensity: Float): Modifier {
-    val depth by animateFloatAsState(if (active) 1f else 0f, tween(260, easing = FastOutSlowInEasing), label = "recede")
-    if (depth < 0.002f) return this
-    val i = intensity.coerceIn(0f, 1f)
-    val scale = 1f - 0.045f * lerp(0.7f, 1.3f, i) * depth
-    return this.graphicsLayer { scaleX = scale; scaleY = scale }.blur((lerp(10f, 24f, i) * depth).dp)
+fun Modifier.recedeBehind(active: Boolean, amount: Float): Modifier {
+    val depth = animateFloatAsState(if (active && amount > 0.01f) 1f else 0f, tween(Motion.ms(260, Motion.Cat.MENUS), easing = FastOutSlowInEasing), label = "recede")
+    val showing by remember { androidx.compose.runtime.derivedStateOf { depth.value > 0.002f } }
+    if (!showing) return this
+    val i = amount.coerceIn(0f, 1f)
+    // Fades out completely at the low end instead of stopping at "a little blurry"
+    val near = (i / 0.2f).coerceAtMost(1f)
+    return graphicsLayer {
+        val d = depth.value
+        val scale = 1f - 0.045f * lerp(0.7f, 1.3f, i) * near * d
+        scaleX = scale; scaleY = scale; clip = true
+        // Whole-pixel steps: a new blur only when it would look different
+        val px = kotlin.math.round(lerp(10f, 24f, i) * near * d * density)
+        renderEffect = if (Build.VERSION.SDK_INT >= 31 && px >= 1f) AndroidRenderEffect.createBlurEffect(px, px, Shader.TileMode.CLAMP).asComposeRenderEffect() else null
+    }
 }
 
 /** One-shot fold when Orbit itself opens: the whole app tilts in from folded to flat. */

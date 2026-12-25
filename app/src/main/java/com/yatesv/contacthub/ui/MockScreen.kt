@@ -148,7 +148,7 @@ import org.osmdroid.views.overlay.TilesOverlay
 private val END_MODES = listOf("stay" to "Stay at last point", "stop" to "Stop", "loop" to "Loop", "pingpong" to "Back & forth")
 private fun endLabel(m: String) = END_MODES.firstOrNull { it.first == m }?.second ?: m
 
-/** Settings → Developer → Mock location. Works like "Mock Locations" by dvaoru: move the map under the pin, tap Start. */
+/** Settings → Help & developer → Developer → Mock location. Works like "Mock Locations" by dvaoru: move the map under the pin, tap Start. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun MockScreen() {

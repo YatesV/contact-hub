@@ -7,13 +7,13 @@ status: built on branch mock-location (PR open)
 # Contact Hub: Mock location
 
 Copy of **Mock Locations (fake GPS path)** by dvaoru, built into Contact Hub.
-Lives in **Settings → Developer → Mock location**.
+Lives in **Settings → Help & developer → Developer → Mock location**.
 
 ## Your 30 answers
 | # | Question | Answer |
 |---|---|---|
 | 1 | App to copy | Mock Locations (dvaoru) |
-| 2 | Where it lives | Settings → Developer |
+| 2 | Where it lives | Settings → Help & developer → Developer |
 | 3 | Modes | Single point, route, saved favorites, route that ends by staying at the last point |
 | 4 | Map | Mapbox (free) |
 | 5 | Picking a point | Long-press map, search address, paste coordinates, a contact's address |

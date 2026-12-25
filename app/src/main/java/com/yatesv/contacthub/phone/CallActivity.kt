@@ -54,6 +54,7 @@ import androidx.compose.material.icons.automirrored.filled.Message
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AddIcCall
 import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
@@ -155,6 +156,7 @@ internal fun CallScreen(c: CallUi) {
     var addCall by remember { mutableStateOf(false) }
     var recordAsk by remember { mutableStateOf(false) }
     var textInstead by remember { mutableStateOf(false) }
+    var remind by remember { mutableStateOf(false) }
     val routes by CallManager.routes.collectAsState()
     val recStart by CallRecorder.startedAt.collectAsState()
     val recording = recStart > 0
@@ -315,6 +317,7 @@ internal fun CallScreen(c: CallUi) {
                                 reported = true; Hub.orbit.setSpam(c.number, true); Hub.contacts.setBlocked(c.number, true); CallManager.hangup()
                             }
                             if (c.number.isNotBlank()) SmallAction(Icons.AutoMirrored.Filled.Message, "Text instead") { textInstead = true }
+                            if (c.number.isNotBlank()) SmallAction(Icons.Default.Alarm, "Remind me") { remind = true }
                         }
                     }
                     Panel.KEYPAD -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -383,6 +386,13 @@ internal fun CallScreen(c: CallUi) {
     // ---- Add a second call
     if (addCall) ModalBottomSheet({ addCall = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         AddCallSheet { number -> addCall = false; CallManager.place(ctx, number) }
+    }
+
+    // ---- Decline and be reminded to call back
+    if (remind) com.yatesv.contacthub.ui.RemindDialog("Call back when?", { remind = false }) { at ->
+        remind = false
+        com.yatesv.contacthub.engine.Reminders.add(ctx, com.yatesv.contacthub.data.Reminder((at / 1000).toInt() xor c.number.hashCode(), at, com.yatesv.contacthub.ui.numberKey(c.number), call = true))
+        CallManager.hangup()
     }
 
     // ---- Decline with a text

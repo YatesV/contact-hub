@@ -192,6 +192,8 @@ class MainActivity : FragmentActivity() {
         }
         intent.getStringExtra("draft")?.let { d -> intent.getStringExtra("conv")?.let { Nav.drafts[it] = d }; intent.removeExtra("draft") }
         intent.getStringExtra("conv")?.let { key ->
+            // From a reminder: scroll to the text it's about
+            intent.getStringExtra("jumpKey")?.takeIf { it.isNotBlank() }?.let { Nav.jumps[key] = Nav.Jump(it, intent.getStringExtra("jumpBody").orEmpty(), intent.getLongExtra("jumpDate", 0)) }
             // Hidden chats still need your fingerprint/PIN, even when opened from a notification or another app
             Hub.scope.launch {
                 val hidden = Hub.db.dao().meta(key)?.hidden == true

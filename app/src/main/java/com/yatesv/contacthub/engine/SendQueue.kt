@@ -42,6 +42,8 @@ object SendQueue {
         val forceDrive: Boolean = false,
         /** Came from the background (schedule, notification reply, auto-reply): tell the person if it's held */
         val background: Boolean = false,
+        /** Can still be undone: not sent before this time */
+        val notBefore: Long = 0,
     )
 
     val items = MutableStateFlow<List<Item>>(emptyList())
@@ -53,10 +55,10 @@ object SendQueue {
     private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences("sendqueue", Context.MODE_PRIVATE)
 
     @Synchronized fun add(ctx: Context, key: String, body: String, drive: Boolean = true, addresses: List<String> = emptyList(),
-                          replyTo: String? = null, uris: List<String> = emptyList(), background: Boolean = false): Item {
+                          replyTo: String? = null, uris: List<String> = emptyList(), background: Boolean = false, undoMs: Long = 0): Item {
         restore(ctx)
         val item = Item(nextId++, key, body.trim(), System.currentTimeMillis(), drive = drive, addresses = addresses,
-            replyTo = replyTo, uris = uris, background = background)
+            replyTo = replyTo, uris = uris, background = background, notBefore = if (undoMs > 0) System.currentTimeMillis() + undoMs else 0)
         items.update { it + item }
         save(ctx)
         start(ctx)
@@ -67,6 +69,37 @@ object SendQueue {
     fun retry(id: Long) { items.update { l -> l.map { if (it.id == id) it.copy(state = "waiting", error = "") else it } }; persist(); wake.trySend(Unit) }
 
     fun cancel(id: Long) { items.update { l -> l.filterNot { it.id == id } }; persist(); wake.trySend(Unit) }
+
+    /** Takes a message back if it hasn't started sending. False = too late. */
+    fun undo(id: Long): Boolean {
+        var got = false
+        items.update { l -> got = l.any { it.id == id && it.state == "waiting" }; if (got) l.filterNot { it.id == id } else l }
+        if (got) { persist(); wake.trySend(Unit) }
+        return got
+    }
+
+    /** Marks a message as sending, unless it was undone or deleted a moment ago. */
+    private fun claim(id: Long): Boolean {
+        var got = false
+        items.update { l -> got = l.any { it.id == id && it.state == "waiting" }; if (got) l.map { if (it.id == id) it.copy(state = "sending") else it } else l }
+        if (got) persist()
+        return got
+    }
+
+    /**
+     * What goes out next. A failed or held message holds back the ones after it in the same chat, and so does one that can
+     * still be undone, so nothing arrives out of order. Second = how long to wait when it's only waiting on an undo.
+     */
+    fun next(list: List<Item>, now: Long = System.currentTimeMillis()): Pair<Item?, Long> {
+        val blocked = list.filter { it.state == "failed" || it.state == "held" }.mapTo(HashSet()) { it.key }
+        var wait = Long.MAX_VALUE
+        for (i in list) {
+            if (i.state != "waiting" || i.key in blocked) continue
+            if (i.notBefore <= now) return i to 0
+            blocked += i.key; wait = minOf(wait, i.notBefore - now)
+        }
+        return null to wait
+    }
 
     /**
      * Held messages get another go. [key] = only that chat (a fresh reply button arrived);
@@ -90,7 +123,7 @@ object SendQueue {
         val arr = JSONArray()
         items.value.filter { it.state != "sent" }.forEach { i ->
             arr.put(JSONObject().put("id", i.id).put("key", i.key).put("body", i.body).put("created", i.created)
-                .put("state", i.state).put("error", i.error).put("drive", i.drive).put("bg", i.background)
+                .put("state", i.state).put("error", i.error).put("nb", i.notBefore).put("drive", i.drive).put("bg", i.background)
                 .put("addresses", JSONArray(i.addresses)).put("replyTo", i.replyTo ?: JSONObject.NULL).put("uris", JSONArray(i.uris)))
         }
         prefs(ctx).edit().putString("items", arr.toString()).apply()
@@ -113,7 +146,7 @@ object SendQueue {
                     error = if (st == "sending") "Orbit was closed while sending this. Check Google Messages." else o.optString("error"),
                     drive = o.optBoolean("drive", true), background = o.optBoolean("bg"),
                     addresses = strs("addresses"), replyTo = o.optString("replyTo").takeIf { !o.isNull("replyTo") && it.isNotEmpty() },
-                    uris = strs("uris"))
+                    uris = strs("uris"), notBefore = o.optLong("nb"))
             }
         }.getOrElse { HubLog.w("Queue", "couldn't restore", it); emptyList() }
         if (list.isEmpty()) return
@@ -140,14 +173,12 @@ object SendQueue {
                 // Drop "sent" items after a while (the real message has shown up by then)
                 items.update { l -> l.filterNot { it.state == "sent" && System.currentTimeMillis() - it.sentAt > 15_000 } }
                 val list = items.value
-                // A failed or waiting-for-RCS message holds back the ones after it in the same chat
-                val blocked = list.filter { it.state == "failed" || it.state == "held" }.map { it.key }.toSet()
-                val next = list.firstOrNull { it.state == "waiting" && it.key !in blocked }
+                val (next, wait) = next(list)
                 if (next == null) {
-                    kotlinx.coroutines.withTimeoutOrNull(15_000) { wake.receive() }
+                    kotlinx.coroutines.withTimeoutOrNull(minOf(15_000, wait)) { wake.receive() }
                     continue
                 }
-                set(next.id) { it.copy(state = "sending") }
+                if (!claim(next.id)) continue
                 // Only drive Google Messages while you're looking at Orbit (not after you pressed Home)
                 val drive = (next.drive && AppState.foreground) || next.forceDrive
                 OutsideReplies.orbitSending(app, next.key)

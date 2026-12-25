@@ -138,6 +138,7 @@ private fun RecentsTab() {
     val version by Hub.version.collectAsState()
     var calls by remember { mutableStateOf<List<CallEntry>?>(null) }
     var options by remember { mutableStateOf<CallEntry?>(null) }
+    var remindFor by remember { mutableStateOf<CallEntry?>(null) }
     var optionsGroup by remember { mutableStateOf<List<CallEntry>>(emptyList()) }
     var missedOnly by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(version) { calls = Hub.contacts.calls() }
@@ -166,6 +167,11 @@ private fun RecentsTab() {
             }
         }
     }
+    remindFor?.let { c -> RemindDialog("Call back when?", { remindFor = null }) { at ->
+        remindFor = null
+        com.yatesv.contacthub.engine.Reminders.add(ctx, com.yatesv.contacthub.data.Reminder((at / 1000).toInt() xor c.number.hashCode(), at, Phone.convKey(listOf(c.number)), call = true))
+        Hub.banner.value = "I'll remind you ${fullTime(at)}"
+    } }
     options?.let { c ->
         AlertDialog(
             onDismissRequest = { options = null },
@@ -174,6 +180,7 @@ private fun RecentsTab() {
                 Column {
                     TextButton({ options = null; Nav.go(Screen.Contact(c.number)) }) { Text("Contact page") }
                     TextButton({ options = null; Nav.go(Screen.Chat(Phone.convKey(listOf(c.number)))) }) { Text("Send a text") }
+                    if (c.number.isNotBlank()) TextButton({ options = null; remindFor = c }) { Text("Remind me to call back") }
                     TextButton({ options = null; DialerState.number = c.number }) { Text("Edit number before calling") }
                     TextButton({
                         options = null

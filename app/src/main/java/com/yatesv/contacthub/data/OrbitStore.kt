@@ -10,6 +10,8 @@ import java.util.TimeZone
 
 data class PinnedMsg(val msgKey: String, val body: String, val date: Long)
 data class ContactGroup(val id: String, val name: String, val color: Int, val soundUri: String, val members: List<String>)
+/** [call] = "call them back"; otherwise about the text [body] ([msgKey] and [date] find it in the chat). */
+data class Reminder(val id: Int, val at: Long, val key: String, val call: Boolean, val body: String = "", val msgKey: String = "", val date: Long = 0)
 data class CallNote(val time: Long, val text: String)
 /** A gift or plan idea saved on a contact. [time] is when it was added (and its id). */
 data class Idea(val time: Long, val text: String, val done: Boolean = false)
@@ -130,6 +132,18 @@ class OrbitStore(ctx: Context) {
         put("notes", obj("notes").put(k, JSONArray().apply { keep.forEach { put(JSONObject().put("t", it.time).put("x", it.text)) } }))
     }
 
+    // ---------------- Reminders ----------------
+    fun reminders(): List<Reminder> = arr("reminders").let { a -> (0 until a.length()).map { a.getJSONObject(it).let { o ->
+        Reminder(o.getInt("id"), o.getLong("at"), o.getString("key"), o.optBoolean("call"), o.optString("b"), o.optString("m"), o.optLong("d")) } } }.sortedBy { it.at }
+    @Synchronized private fun writeReminders(l: List<Reminder>) = put("reminders", JSONArray().apply { l.forEach {
+        put(JSONObject().put("id", it.id).put("at", it.at).put("key", it.key).put("call", it.call).put("b", it.body).put("m", it.msgKey).put("d", it.date)) } })
+    @Synchronized fun saveReminder(r: Reminder) = writeReminders(reminders().filter { it.id != r.id } + r)
+    @Synchronized fun deleteReminder(id: Int) = writeReminders(reminders().filter { it.id != id })
+
+    /** Chats you said aren't scams */
+    fun trusted(key: String) = arr("trusted").let { a -> (0 until a.length()).any { a.getString(it) == key } }
+    @Synchronized fun trust(key: String) { if (!trusted(key)) put("trusted", arr("trusted").put(key)) }
+
     // ---------------- Gift & plan ideas ----------------
     fun ideas(number: String): List<Idea> = obj("ideas").optJSONArray(Phone.norm(number))?.let { a ->
         (0 until a.length()).map { a.getJSONObject(it).let { o -> Idea(o.getLong("t"), o.optString("x"), o.optBoolean("d")) } }
@@ -207,11 +221,11 @@ class OrbitStore(ctx: Context) {
     /** For backups. */
     fun exportJson(): JSONObject = JSONObject().apply {
         for (k in listOf("snooze", "pins", "repeat", "nudge", "notes", "hidden", "ideas")) put(k, obj(k))
-        for (k in listOf("groups", "spam", "arrive")) put(k, arr(k))
+        for (k in listOf("groups", "spam", "arrive", "reminders", "trusted")) put(k, arr(k))
     }
     fun importJson(j: JSONObject) {
         val e = prefs.edit()
-        for (k in listOf("snooze", "pins", "repeat", "nudge", "notes", "hidden", "ideas", "groups", "spam", "arrive")) j.opt(k)?.let { e.putString(k, it.toString()) }
+        for (k in listOf("snooze", "pins", "repeat", "nudge", "notes", "hidden", "ideas", "groups", "spam", "arrive", "reminders", "trusted")) j.opt(k)?.let { e.putString(k, it.toString()) }
         e.apply(); bump()
     }
 }

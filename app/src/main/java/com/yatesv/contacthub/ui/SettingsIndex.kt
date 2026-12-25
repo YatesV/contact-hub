@@ -70,11 +70,14 @@ object SettingsIndex {
         // Sending
         e("messaging", "Texting app", "default sms google messages orbit mode rcs"),
         e("messaging", "Send texts through", "rcs sms engine samsung"),
+        e("messaging", "Undo send", "unsend cancel delay take back seconds"),
         e("messaging", "Hide Google Messages while sending", "cover flash switch", { it.coverWhileSending }, { s, v -> s.copy(coverWhileSending = v) }),
         // Notifications
         e("notifications", "Message notifications", "alerts pop up", { it.handleNotifications }, { s, v -> s.copy(handleNotifications = v) }),
         e("notifications", "Hide message previews", "private lock screen content", { it.hidePreviews }, { s, v -> s.copy(hidePreviews = v) }),
         e("notifications", "Sounds and vibration", "ringtone tone android channels"),
+        e("notifications", "Silence unknown callers", "spam robocall quiet mute strangers", { it.silenceUnknown }, { s, v -> s.copy(silenceUnknown = v) }),
+        e("notifications", "Flip to silence", "face down mute ringing", { it.flipToSilence }, { s, v -> s.copy(flipToSilence = v) }),
         e("notifications", "Your name", "mention @ group highlight"),
         e("notifications", "Priority contacts", "do not disturb dnd important"),
         e("notifications", "A sound for one person", "ringtone contact custom tone"),

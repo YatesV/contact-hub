@@ -75,6 +75,7 @@ class BootReceiver : BroadcastReceiver() {
             Intent.ACTION_BOOT_COMPLETED -> {
                 HubApp.scheduleWork(ctx)
                 ScheduleWorker.enqueue(ctx, 0)
+                Reminders.armAll(ctx)
                 MockStore.onBoot(ctx)
                 Arrivals.syncAll(ctx)
                 DailyWorker.schedule(ctx)

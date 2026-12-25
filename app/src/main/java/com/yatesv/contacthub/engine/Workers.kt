@@ -324,6 +324,7 @@ object Backup {
         var smsRestored = 0
         if (sms.isNotEmpty() && HubSms.isDefault(ctx)) smsRestored = runCatching { Hub.sms.restoreSms(sms) }.getOrElse { com.yatesv.contacthub.data.HubLog.w("Backup", "sms restore failed", it); 0 }
         Arrivals.syncAll(ctx)
+        Reminders.armAll(ctx)
         MockStore.load()
         j.optJSONArray("mockFavorites")?.let { a ->
             val have = MockStore.favorites.value.map { it.id }.toSet()

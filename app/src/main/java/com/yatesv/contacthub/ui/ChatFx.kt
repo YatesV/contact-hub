@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.animation.core.animateFloat
@@ -26,6 +28,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.TextFields
@@ -177,7 +180,8 @@ fun IosMessageMenu(
                     .offset { IntOffset(if (alignRight) (r.right - with(density) { 230.dp.toPx() }).toInt().coerceAtLeast(16) else leftPx.toInt(), (top + bubbleH + gap).toInt()) }
                     .graphicsLayer { scaleX = appear.value; scaleY = appear.value; alpha = appear.value.coerceIn(0f, 1f); transformOrigin = TransformOrigin(if (alignRight) 1f else 0f, 0f) },
             ) {
-                Column {
+                // Never taller than the room under the message: scrolls instead of running off the screen
+                Column(Modifier.heightIn(max = with(density) { (screenH - top - bubbleH - gap * 3).coerceAtLeast(200.dp.toPx()).toDp() }).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                     links.forEach { l ->
                         MenuItem(linkLabel(l), linkIcon(l)) { onLink(l) }
                         HorizontalDivider()
@@ -271,6 +275,8 @@ fun ChatMirror(key: String) {
 private fun menuIcon(label: String): androidx.compose.ui.graphics.vector.ImageVector {
     val l = label.lowercase()
     return when {
+        "remind" in l -> Icons.Default.Alarm
+        "calendar" in l -> Icons.Default.Event
         "unpin" in l || "pin" in l -> Icons.Default.PushPin
         "reply" in l -> Icons.AutoMirrored.Filled.Reply
         "forward" in l -> Icons.AutoMirrored.Filled.Forward
@@ -280,7 +286,6 @@ private fun menuIcon(label: String): androidx.compose.ui.graphics.vector.ImageVe
         "share" in l -> Icons.Default.Share
         "translate" in l -> Icons.Default.Translate
         "select" in l -> Icons.Default.Checklist
-        "remind" in l -> Icons.Default.Alarm
         "info" in l || "details" in l -> Icons.Default.Info
         else -> Icons.Default.MoreHoriz
     }

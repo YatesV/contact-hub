@@ -171,14 +171,14 @@ object Forwarding {
 }
 
 @Composable
-fun ForwardDialog(onDismiss: () -> Unit, onPick: (String) -> Unit) {
+fun ForwardDialog(onDismiss: () -> Unit, title: String = "Forward to", onPick: (String) -> Unit) {
     var q by remember { mutableStateOf("") }
     var contacts by remember { mutableStateOf(emptyList<com.yatesv.contacthub.data.ContactInfo>()) }
     LaunchedEffect(Unit) { contacts = runCatching { Hub.contacts.all().distinctBy { Phone.norm(it.number) } }.getOrDefault(emptyList()) }
     val recent = InboxData.cache.orEmpty().filter { !it.meta.hidden }.take(40)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Forward to") },
+        title = { Text(title) },
         text = {
             Column {
                 OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), placeholder = { Text("Search name or number") }, singleLine = true,

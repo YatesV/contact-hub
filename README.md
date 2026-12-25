@@ -35,6 +35,9 @@ Keep **Google Messages as the default texting app**. Orbit sends through it, so 
 - **Chat**: photos/videos, reactions, "Liked…" texts shown as reactions, copy one-time codes, schedule send, @mentions, per-member colors, per-chat wallpaper, bubble color and sound
 - **Contact page**: Instagram / Snapchat / TikTok buttons, Life360 mini map + place + distance + battery + last updated, stats and streaks, birthday + notes, recent calls, shared media, priority, block
 - **Phone**: keypad with contact search, recents, favorites, custom call screen, call blocking
+- **Games in texts**: four in a row, cup pong, darts and word hunt. Each turn is a link, so friends without Orbit (iPhone too) play in their browser. The page is `docs/play`, served by GitHub Pages
+- **Know before you answer**: the incoming call screen shows your last texts, when you last talked and your notes
+- **Share your look**: send your colors, bubbles, font, animations and icon as a link or QR code (`docs/look`)
 - **Look**: Google / Samsung / iMessage / custom presets, colors, fonts, text size, bubble shape, density, avatars, swipe actions, wallpaper
 - **Privacy**: fingerprint/PIN lock, hidden chats, hidden notification previews
 - **Extras**: auto-reply (Quick Settings tile + widget), home screen widget, daily backup + export/restore

@@ -23,6 +23,7 @@ class BubbleActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     ChatScreen(key, onBack = { finish() })
                     MediaViewerOverlay()
+                    GameOverlay()
                 }
             }
         }

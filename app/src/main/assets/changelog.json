@@ -3,6 +3,20 @@
   "updates": [
     {
       "build": "next",
+      "date": "2026-12-25T19:00",
+      "title": "Games in your texts, share your look & call previews",
+      "notes": [
+        "Games: tap + in a chat, then Games. Play four in a row, cup pong, darts or word hunt with anyone, one turn at a time",
+        "Friends without Orbit get a link and play in their browser, on iPhone too",
+        "The game shows up in the chat as a live board with whose turn it is, and Orbit keeps score for each person",
+        "Know before you answer: while someone's calling, you see your last texts with them, when you last talked and your notes about them. Hidden chats never show, and on the lock screen it follows your phone's setting for notification content. Turn it off in Settings → Notifications",
+        "Share your look: Settings → Share your look sends your colors, bubbles, font, animations and app icon as a link or QR code. It never includes your chats, photos or anything private",
+        "Got a friend's look? Try it on first, then keep it or go back to yours",
+        "Names and buttons on the call screen fit better with big text"
+      ]
+    },
+    {
+      "build": 69,
       "date": "2026-12-25T13:00",
       "title": "Undo send, reminders, scam warnings & quiet calls",
       "notes": [

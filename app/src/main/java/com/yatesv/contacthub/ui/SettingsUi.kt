@@ -108,6 +108,7 @@ fun SettingsPage(page: String) {
                 "setup" -> SetupContent()
                 "look" -> LookPage()
                 "motion" -> MotionPage()
+                "share" -> ShareLookPage()
                 "chats" -> ChatsPage()
                 "inbox" -> InboxPage()
                 "messaging" -> MessagingPage()
@@ -292,6 +293,7 @@ private fun NotificationsPage() {
         })
     }
     Section("Calls", "Unknown callers still ring if you've called or texted them, they call twice within 15 minutes, or you called 911 in the last day. Needs Orbit as your phone app.") {
+        SwitchRow("Show your last texts when they call", "Your latest texts, last call and notes on the ringing screen. On a locked phone, only if your lock screen shows notification text", s.callTexts) { v -> set { it.copy(callTexts = v) } }
         SwitchRow("Silence unknown callers", "No ringing or pop-up. The call still shows in your notifications and recents", s.silenceUnknown) { v -> set { it.copy(silenceUnknown = v) } }
         SwitchRow("Flip to silence", "Turn the phone face down while it's ringing", s.flipToSilence) { v -> set { it.copy(flipToSilence = v) } }
     }

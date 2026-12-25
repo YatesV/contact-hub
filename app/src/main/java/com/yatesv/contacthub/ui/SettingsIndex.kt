@@ -59,6 +59,11 @@ object SettingsIndex {
         e("chats", "Double-tap reaction", "heart emoji react like"),
         e("chats", "Show \"Liked\" texts as reactions", "tapback iphone convert loved", { it.convertReactions }, { s, v -> s.copy(convertReactions = v) }),
         e("chats", "Enter key sends", "return keyboard new line", { it.sendOnEnter }, { s, v -> s.copy(sendOnEnter = v) }),
+        // Share your look
+        e("share", "Send to a friend", "share theme setup look text"),
+        e("share", "Show a QR code", "share theme setup scan"),
+        e("share", "Copy link", "share theme setup look code"),
+        e("share", "Use a friend's look", "import theme setup paste code"),
         // Inbox & tabs
         e("inbox", "Spacing", "density compact comfy list rows"),
         e("inbox", "Categories", "personal groups codes deliveries spam folders tabs", { it.showCategories }, { s, v -> s.copy(showCategories = v) }),
@@ -76,6 +81,7 @@ object SettingsIndex {
         e("notifications", "Message notifications", "alerts pop up", { it.handleNotifications }, { s, v -> s.copy(handleNotifications = v) }),
         e("notifications", "Hide message previews", "private lock screen content", { it.hidePreviews }, { s, v -> s.copy(hidePreviews = v) }),
         e("notifications", "Sounds and vibration", "ringtone tone android channels"),
+        e("notifications", "Show your last texts when they call", "incoming call screen ringing caller before answer", { it.callTexts }, { s, v -> s.copy(callTexts = v) }),
         e("notifications", "Silence unknown callers", "spam robocall quiet mute strangers", { it.silenceUnknown }, { s, v -> s.copy(silenceUnknown = v) }),
         e("notifications", "Flip to silence", "face down mute ringing", { it.flipToSilence }, { s, v -> s.copy(flipToSilence = v) }),
         e("notifications", "Your name", "mention @ group highlight"),

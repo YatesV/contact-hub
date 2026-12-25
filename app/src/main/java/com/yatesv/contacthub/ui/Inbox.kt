@@ -138,7 +138,7 @@ object InboxData {
 
     fun snippetText(raw: String): String {
         val r = if (Hub.settings.value.convertReactions) Reactions.parse(raw) else null
-        return if (r != null) "Reacted ${r.emoji} to “${r.target.take(40)}”" else raw
+        return if (r != null) "Reacted ${r.emoji} to “${r.target.take(40)}”" else com.yatesv.contacthub.data.Looks.label(raw)
     }
 
     /** The line under the name, with "You:" in front of your own messages. */
@@ -146,7 +146,7 @@ object InboxData {
         r.draft.isNotBlank() -> "Draft: " + r.draft.trim()
         !r.outgoing || r.snippet.isBlank() -> r.snippet
         r.snippet.startsWith("Reacted ") -> "You r" + r.snippet.drop(1)
-        else -> "You: " + r.snippet
+        else -> "You: " + r.snippet.removeSuffix(": your turn").replace("🎨 An Orbit", "🎨 My Orbit")
     }
 
     /** The same text can be in the phone's texts and in Orbit's own copy: that counts once. */

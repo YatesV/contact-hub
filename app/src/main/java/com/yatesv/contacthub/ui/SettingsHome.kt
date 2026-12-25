@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SystemUpdate
@@ -84,7 +85,8 @@ val settingsGroups: List<Pair<String, List<PageInfo>>> = listOf(
         PageInfo("look", "Look", Icons.Default.Palette, Color(0xFFEC407A)),
         PageInfo("motion", "Animations", Icons.Default.Animation, Color(0xFF8E24AA)),
         PageInfo("chats", "Chats", Icons.AutoMirrored.Filled.Chat, Color(0xFF3D7BFF)),
-        PageInfo("inbox", "Inbox & tabs", Icons.Default.Inbox, Color(0xFF5E35B1))),
+        PageInfo("inbox", "Inbox & tabs", Icons.Default.Inbox, Color(0xFF5E35B1)),
+        PageInfo("share", "Share your look", Icons.Default.QrCode2, Color(0xFF6D4AFF))),
     "Texting & calls" to listOf(
         PageInfo("messaging", "Sending", Icons.AutoMirrored.Filled.Send, Color(0xFF30A46C)),
         PageInfo("notifications", "Notifications", Icons.Default.Notifications, Color(0xFFE5484D)),
@@ -125,6 +127,7 @@ private fun pageValue(id: String, s: Settings): String? {
         "motion" -> if (!Motion.enabled(s)) "Off" else feelText(Motion.Cat.ALL, s)
         "chats" -> "Bubbles, wallpaper"
         "inbox" -> "Swipes, categories"
+        "share" -> "Link or QR"
         "messaging" -> if (HubSms.isDefault(ctx)) "Orbit mode" else if (s.engine == "sms") "SMS only" else "RCS"
         "notifications" -> if (s.handleNotifications) "On" else "Off"
         "ai" -> if (s.autoReplyOn) "Replying for you" else "Auto-reply off"

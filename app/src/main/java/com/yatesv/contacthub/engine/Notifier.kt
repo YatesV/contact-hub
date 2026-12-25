@@ -124,7 +124,7 @@ object Notifier {
             val now = System.currentTimeMillis()
             lines.forEachIndexed { i, (who, text) ->
                 val p = if (who == "You") null else Person.Builder().setName(who).build()
-                val msg = NotificationCompat.MessagingStyle.Message(text, now - (lines.size - i), p)
+                val msg = NotificationCompat.MessagingStyle.Message(com.yatesv.contacthub.data.Looks.label(text), now - (lines.size - i), p)
                 // A received photo shows in the notification itself
                 if (image != null && i == lines.lastIndex) msg.setData("image/jpeg", image)
                 style.addMessage(msg)

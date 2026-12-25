@@ -58,6 +58,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -140,11 +141,14 @@ fun ChatTray(tray: TrayState, items: List<TrayItem>) {
     val ime = WindowInsets.ime
     val imeTarget = WindowInsets.imeAnimationTarget
     val nav = WindowInsets.navigationBars
+    val columns = if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600) 8 else 4
     // Only while the tray is away: changing height halfway through a swap would nudge the text box
     LaunchedEffect(density) {
         snapshotFlow { if (tray.visible) 0 else imeTarget.getBottom(density) }.collect { if (it > nav.getBottom(density)) lastKeyboard = it }
     }
-    val low = with(density) { 250.dp.toPx() } + nav.getBottom(density)
+    // As tall as the keyboard, so the text box stays put. Only big text in three rows needs more than a low keyboard's room
+    val rows = (items.size + columns - 1) / columns; val icon = if (rows > 2) 46.dp else 58.dp
+    val low = with(density) { maxOf(250.dp.toPx(), 16.dp.toPx() + rows * (icon + 12.dp).toPx() + rows * 16.sp.toPx()) } + nav.getBottom(density)
     val high = with(density) { 380.dp.toPx() }
     // Sideways or in split screen: leave room for the chat
     val most = with(density) { (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.55f).dp.toPx() }
@@ -163,10 +167,10 @@ fun ChatTray(tray: TrayState, items: List<TrayItem>) {
             .navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.padding(top = 8.dp, bottom = 4.dp).size(36.dp, 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.outlineVariant))
             Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp), verticalArrangement = Arrangement.SpaceEvenly) {
-                items.chunked(4).forEachIndexed { row, list ->
+                items.chunked(columns).forEachIndexed { row, list ->
                     Row(Modifier.fillMaxWidth()) {
-                        list.forEachIndexed { col, item -> Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { TrayTile(item, row * 4 + col) } }
-                        repeat(4 - list.size) { Box(Modifier.weight(1f)) }
+                        list.forEachIndexed { col, item -> Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { TrayTile(item, row * columns + col, icon) } }
+                        repeat(columns - list.size) { Box(Modifier.weight(1f)) }
                     }
                 }
             }
@@ -175,7 +179,7 @@ fun ChatTray(tray: TrayState, items: List<TrayItem>) {
 }
 
 @Composable
-private fun TrayTile(item: TrayItem, index: Int) {
+private fun TrayTile(item: TrayItem, index: Int, size: androidx.compose.ui.unit.Dp) {
     val view = LocalView.current
     val src = remember { MutableInteractionSource() }
     val pop = remember { Animatable(if (Motion.on(Motion.Cat.MENUS)) 0f else 1f) }
@@ -185,8 +189,8 @@ private fun TrayTile(item: TrayItem, index: Int) {
             .pressScale(src, 0.92f).clip(RoundedCornerShape(18.dp)).clickable(src, null) { Haptics.tap(view); item.onClick() }.padding(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(58.dp).clip(RoundedCornerShape(18.dp)).background(Brush.verticalGradient(listOf(lerp(item.color, Color.White, 0.16f), item.color))),
-            contentAlignment = Alignment.Center) { Icon(item.icon, null, Modifier.size(28.dp), tint = Color.White) }
-        Text(item.label, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box(Modifier.size(size).clip(RoundedCornerShape(18.dp)).background(Brush.verticalGradient(listOf(lerp(item.color, Color.White, 0.16f), item.color))),
+            contentAlignment = Alignment.Center) { Icon(item.icon, null, Modifier.size(size * 0.48f), tint = Color.White) }
+        Text(item.label, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

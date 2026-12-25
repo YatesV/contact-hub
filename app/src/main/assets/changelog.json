@@ -3,6 +3,14 @@
   "updates": [
     {
       "build": "next",
+      "date": "2026-12-25T03:30",
+      "title": "Laptop replies mark chats read",
+      "notes": [
+        "Replying from the laptop page now marks that chat as read on your phone. A text that arrives while you're still typing stays unread"
+      ]
+    },
+    {
+      "build": 58,
       "date": "2026-12-25T03:00",
       "title": "Replies from other apps mark chats read",
       "notes": [

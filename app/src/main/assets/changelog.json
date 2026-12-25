@@ -3,6 +3,23 @@
   "updates": [
     {
       "build": "next",
+      "date": "2026-12-25T13:00",
+      "title": "Undo send, reminders, scam warnings & quiet calls",
+      "notes": [
+        "Undo send: give yourself 3, 5 or 10 seconds to take a text back. It's off until you turn it on in Settings → Sending. Stay in the chat until it goes",
+        "Remind me: hold a text, tap Remind me and pick a time. Tapping the reminder jumps to that text",
+        "Call reminders: hold a call in Recents, or tap Remind me on the incoming call screen. The reminder has a Call button",
+        "Reminders are listed with your scheduled texts",
+        "Plans go in your calendar: a text like \"tomorrow at 7\" gets a button that opens your calendar with it filled in",
+        "Scam warnings: when someone you don't know sends a text that looks like a scam, the chat says why. It stays in your inbox, and you can block them or say it's fine",
+        "Silence unknown callers (Settings → Notifications): no ringing or pop-up, just a quiet notification. People you've called or texted still ring, and so does a second call within 15 minutes",
+        "Flip to silence: turn the phone face down while it's ringing",
+        "Holding a text with lots of options scrolls the menu instead of running off the screen",
+        "Messages you deleted from Orbit don't show up in Wrapped or On this day"
+      ]
+    },
+    {
+      "build": 67,
       "date": "2026-12-25T12:20",
       "title": "New contact page, Wrapped & On this day",
       "notes": [

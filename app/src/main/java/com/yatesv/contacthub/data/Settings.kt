@@ -39,6 +39,10 @@ data class Settings(
     // Messaging
     val engine: String = "auto",            // auto (Google/Samsung Messages first, SMS fallback), sms
     val handleNotifications: Boolean = true,
+    /** Seconds a text waits so you can undo it; 0 = sends right away */
+    val undoSeconds: Int = 0,
+    val silenceUnknown: Boolean = false,
+    val flipToSilence: Boolean = true,
     val coverWhileSending: Boolean = true,     // hide Google Messages while it sends
     val hideMethod: String = "auto",           // auto, popup, mirror, snapshot
     val hideWinner: String = "",               // best method found by the self-test on this phone
@@ -134,7 +138,7 @@ data class Settings(
         put("showTimestamps", showTimestamps); put("swipeLeft", swipeLeft); put("swipeRight", swipeRight)
         put("wallpaper", wallpaper); put("wallpaperDim", wallpaperDim.toDouble()); put("emojiSize", emojiSize.toDouble())
         put("sendOnEnter", sendOnEnter); put("showCategories", showCategories); put("navLabels", navLabels); put("startTab", startTab)
-        put("engine", engine); put("handleNotifications", handleNotifications); put("coverWhileSending", coverWhileSending);
+        put("engine", engine); put("handleNotifications", handleNotifications); put("coverWhileSending", coverWhileSending); put("undoSeconds", undoSeconds); put("silenceUnknown", silenceUnknown); put("flipToSilence", flipToSilence)
         put("hideMethod", hideMethod); put("hideWinner", hideWinner); put("doubleTapEmoji", doubleTapEmoji)
         put("curveOverrides", curveOverrides); put("savedCurves", savedCurves); put("curveSnap", curveSnap); put("convertReactions", convertReactions); put("linkPreviews", linkPreviews)
         put("olderThan6Months", olderThan6Months); put("autoReplyOn", autoReplyOn); put("autoReplyText", autoReplyText); put("myName", myName)
@@ -168,6 +172,7 @@ data class Settings(
                 showCategories = j.optBoolean("showCategories", true), navLabels = j.optBoolean("navLabels", true),
                 startTab = j.optString("startTab", d.startTab),
                 engine = j.optString("engine", d.engine), handleNotifications = j.optBoolean("handleNotifications", true), coverWhileSending = j.optBoolean("coverWhileSending", true),
+                undoSeconds = j.optInt("undoSeconds", 0), silenceUnknown = j.optBoolean("silenceUnknown", false), flipToSilence = j.optBoolean("flipToSilence", true),
                 hideMethod = j.optString("hideMethod", "auto"), hideWinner = j.optString("hideWinner", ""),
                 doubleTapEmoji = j.optString("doubleTapEmoji", "❤️"), curveOverrides = j.optString("curveOverrides", "{}"),
                 savedCurves = j.optString("savedCurves", "[]"), curveSnap = j.optBoolean("curveSnap", false),

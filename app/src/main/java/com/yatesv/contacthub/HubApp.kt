@@ -99,7 +99,7 @@ class HubApp : Application() {
             runCatching { com.yatesv.contacthub.engine.DailyWorker.schedule(this@HubApp) }
             runCatching { scheduleWork(this@HubApp) }.onFailure { com.yatesv.contacthub.data.HubLog.w("App", "scheduleWork failed", it) }
             // The next scheduled text's alarm (Android drops alarms when an app is force-stopped)
-            runCatching { com.yatesv.contacthub.engine.ScheduleAlarm.arm(this@HubApp) }
+            runCatching { com.yatesv.contacthub.engine.ScheduleAlarm.arm(this@HubApp); com.yatesv.contacthub.engine.Reminders.armAll(this@HubApp) }
             // Backups need a password now: say so once, without waiting for tonight's backup
             runCatching {
                 val p = getSharedPreferences("backuplock", Context.MODE_PRIVATE)

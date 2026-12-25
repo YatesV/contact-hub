@@ -86,6 +86,7 @@ object CallManager {
         calls -= c
         val next = call
         if (next == null) {
+            service?.let { FlipToSilence.stop(it) }
             ui.value = null; service?.let { NotificationManagerCompat.from(it).cancel(NOTIF_ID) }
             service?.let { CallRecorder.stop(it) }
         } else publish(next)
@@ -124,6 +125,7 @@ object CallManager {
             route = currentKind(),
         )
         refreshRoutes()
+        service?.let { if (st == Call.STATE_RINGING) FlipToSilence.start(it) else FlipToSilence.stop(it) }
         ui.value?.let { if (it.connectedAt > 0 && it.number.isNotBlank()) lastConnected = it.number to it.connectedAt }
         service?.let { svc ->
             when (st) {
@@ -266,11 +268,13 @@ object CallManager {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         fun action(a: String) = PendingIntent.getBroadcast(ctx, a.hashCode(), Intent(ctx, ActionReceiver::class.java).setAction(a),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val n = NotificationCompat.Builder(ctx, Notifier.CH_CALLS)
+        // A silenced unknown caller: just the notification, no pop-up and no call screen
+        val quiet = UnknownCaller.wasSilenced(number)
+        val n = NotificationCompat.Builder(ctx, if (quiet) Notifier.CH_ONGOING else Notifier.CH_CALLS)
             .setSmallIcon(R.drawable.ic_tile)
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_CALL)
-            .setFullScreenIntent(full, true)
+            .setFullScreenIntent(full, !quiet)
             .setContentIntent(full)
             .setStyle(NotificationCompat.CallStyle.forIncomingCall(Person.Builder().setName(name).build(),
                 action(ActionReceiver.DECLINE), action(ActionReceiver.ANSWER)))
@@ -345,7 +349,7 @@ class CallService : InCallService() {
         CallManager.added(call)
         if (call.state != Call.STATE_RINGING) {
             startActivity(Intent(this, CallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } else {
+        } else if (!UnknownCaller.wasSilenced(call.details?.handle?.schemeSpecificPart.orEmpty())) {
             // When the screen is on, show the call screen right away; the full-screen notification covers locked phones
             runCatching { startActivity(Intent(this, CallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         }

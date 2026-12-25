@@ -266,6 +266,7 @@ private fun MessagingPage() {
     ModeSwitch()
     Section("Sending") {
         ChoiceRow("Send texts through", listOf("auto" to "RCS, then SMS", "sms" to "SMS only"), s.engine) { v -> set { it.copy(engine = v) } }
+        ChoiceRow("Undo send", listOf("0" to "Off", "3" to "3 sec", "5" to "5 sec", "10" to "10 sec"), s.undoSeconds.toString()) { v -> set { it.copy(undoSeconds = v.toInt()) } }
         SwitchRow("Hide Google Messages while sending", "You never see it switch apps", s.coverWhileSending) { v -> set { it.copy(coverWhileSending = v) } }
         if (s.coverWhileSending) ChoiceRow("How to hide it", listOf("auto" to "Auto (best for this phone)", "popup" to "Tiny pop-up window", "mirror" to "Live mirror", "snapshot" to "Snapshot"), s.hideMethod) { v ->
             set { it.copy(hideMethod = v) } }
@@ -289,6 +290,10 @@ private fun NotificationsPage() {
         SettingRow("Sounds and vibration", "Opens Android's settings for Orbit", onClick = {
             ctx.startActivity(Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(AndroidSettings.EXTRA_APP_PACKAGE, ctx.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         })
+    }
+    Section("Calls", "Unknown callers still ring if you've called or texted them, they call twice within 15 minutes, or you called 911 in the last day. Needs Orbit as your phone app.") {
+        SwitchRow("Silence unknown callers", "No ringing or pop-up. The call still shows in your notifications and recents", s.silenceUnknown) { v -> set { it.copy(silenceUnknown = v) } }
+        SwitchRow("Flip to silence", "Turn the phone face down while it's ringing", s.flipToSilence) { v -> set { it.copy(flipToSilence = v) } }
     }
     Section("Group mentions", "When someone writes @ and your name in a group, it's highlighted and comes in as a priority notification.") {
         OutlinedTextField(myName, { myName = it; set { st -> st.copy(myName = it.trim()) } }, Modifier.fillMaxWidth().settingAnchor("Your name").padding(horizontal = 16.dp, vertical = 8.dp),

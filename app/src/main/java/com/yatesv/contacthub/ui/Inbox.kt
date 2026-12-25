@@ -763,8 +763,18 @@ fun ScheduledScreen() {
     }) { pad ->
         val ctx = androidx.compose.ui.platform.LocalContext.current
         var editing by remember { mutableStateOf<com.yatesv.contacthub.data.Scheduled?>(null) }
-        if (list.isEmpty()) Box(Modifier.padding(pad)) { EmptyState(Icons.Default.Schedule, "Nothing scheduled", "In a chat, type a message, tap +, then Schedule message.") }
+        val v by Hub.orbit.version.collectAsState()
+        val reminders = remember(v) { Hub.orbit.reminders() }
+        if (list.isEmpty() && reminders.isEmpty()) Box(Modifier.padding(pad)) { EmptyState(Icons.Default.Schedule, "Nothing scheduled", "In a chat, type a message, tap +, then Schedule message. Hold a text and tap Remind me to add a reminder.") }
         LazyColumn(Modifier.padding(pad)) {
+            if (reminders.isNotEmpty()) item(key = "reminders") { SectionTitle("Reminders", listItemMotion()) }
+            items(reminders, key = { "r:${it.id}" }) { r ->
+                Box(listItemMotion()) { SettingRow((if (r.call) "📞 " else "⏰ ") + InboxData.nameFor(r.key, Phone.addresses(r.key), null, null), fullTime(r.at) + "\n" + if (r.call) "Call back" else r.body.ifBlank { "📷 Photo" },
+                    onClick = { if (r.call) Nav.go(Screen.Chat(r.key)) else Nav.openAt(r.key, r.msgKey, r.body, r.date) }) {
+                    TextButton({ com.yatesv.contacthub.engine.Reminders.cancel(ctx, r.id) }) { Text("Cancel") }
+                } }
+            }
+            if (reminders.isNotEmpty() && list.isNotEmpty()) item(key = "texts") { SectionTitle("Texts", listItemMotion()) }
             items(list, key = { it.id }) { s ->
                 Box(listItemMotion()) { SettingRow(InboxData.nameFor(s.convKey, Phone.addresses(s.convKey), null, null),
                     "${fullTime(s.sendAt)}" + Hub.orbit.repeatOf(s.id).let { r -> if (r.isBlank()) "" else " · ${com.yatesv.contacthub.data.Recurring.label(r).lowercase()}" } + "\n${s.body}",

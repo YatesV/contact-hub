@@ -192,6 +192,16 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
+        <!-- "Silence unknown callers": Android asks before a call rings -->
+        <service
+            android:name=".phone.CallScreening"
+            android:exported="true"
+            android:permission="android.permission.BIND_SCREENING_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.CallScreeningService" />
+            </intent-filter>
+        </service>
+
         <service
             android:name=".phone.CallService"
             android:exported="true"
@@ -262,6 +272,7 @@
         <receiver android:name=".engine.MockAlarmReceiver" android:exported="false" />
         <receiver android:name=".engine.ArrivalReceiver" android:exported="false" />
         <receiver android:name=".engine.ScheduleAlarmReceiver" android:exported="false" />
+        <receiver android:name=".engine.ReminderReceiver" android:exported="false" />
         <service
             android:name=".engine.WebLinkService"
             android:exported="false"

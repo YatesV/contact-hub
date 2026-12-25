@@ -129,7 +129,9 @@ class ContactFacts(
 
         suspend fun lines(number: String): List<Line> {
             val key = Phone.convKey(listOf(number))
-            return Memories.merge(Hub.sms.lines(Hub.sms.threadIdFor(key)), Hub.db.dao().local(key).map { Line("l:${it.id}", it.date, it.outgoing, it.body) })
+            // Messages you deleted from Orbit stay gone
+            val deleted = Hub.orbit.hiddenMsgs(key)
+            return Memories.merge(Hub.sms.lines(Hub.sms.threadIdFor(key)), Hub.db.dao().local(key).map { Line("l:${it.id}", it.date, it.outgoing, it.body) }).filter { it.key !in deleted }
         }
 
         suspend fun load(number: String): ContactFacts = withContext(Dispatchers.IO) {

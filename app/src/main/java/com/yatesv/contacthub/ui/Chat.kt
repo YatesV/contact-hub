@@ -241,6 +241,7 @@ fun ChatScreen(key: String, onBack: () -> Unit = { Nav.back() }) {
     var forwardThese by remember { mutableStateOf<List<Msg>?>(null) }
     var deleteThese by remember { mutableStateOf<List<Msg>?>(null) }
     var detailsFor by remember { mutableStateOf<Msg?>(null) }
+    var remindFor by remember { mutableStateOf<Msg?>(null) }
     var showGifs by remember { mutableStateOf(false) }
     var editPhoto by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Uri?>(null) }
     var cameraUri by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Uri?>(null) }
@@ -392,7 +393,7 @@ fun ChatScreen(key: String, onBack: () -> Unit = { Nav.back() }) {
         SendSound.play()
         Effects.trigger(body)
         // Queued: sends in the background, in order. You can keep typing and sending.
-        com.yatesv.contacthub.engine.SendQueue.add(ctx, key, body, replyTo = replyBody)
+        com.yatesv.contacthub.engine.SendQueue.add(ctx, key, body, replyTo = replyBody, undoMs = settings.undoSeconds * 1000L)
         com.yatesv.contacthub.data.Drafts.set(ctx, key, "")
         if (typing) runCatching { focus.requestFocus() }
     }
@@ -534,6 +535,17 @@ fun ChatScreen(key: String, onBack: () -> Unit = { Nav.back() }) {
                     scope.launch { kotlinx.coroutines.delay(60); runCatching { listState.animateScrollToItem(0) } }
                 }
                 PinnedBar(key) { p -> scrollTo(p.msgKey) }
+                // Someone you don't know, never answered, and a text that looks like a scam
+                val scam = remember(real, knownChat) {
+                    if (isGroup || knownChat || real.any { it.outgoing } || Hub.orbit.trusted(key)) emptyList()
+                    else real.takeLast(10).asReversed().firstNotNullOfOrNull { m -> com.yatesv.contacthub.data.ScamCheck.reasons(m.body, addresses.firstOrNull() ?: key).ifEmpty { null } }.orEmpty()
+                }
+                var scamClosed by remember(key) { mutableStateOf(false) }
+                if (scam.isNotEmpty() && !scamClosed) ScamWarning(scam, onFine = { Hub.orbit.trust(key); scamClosed = true }, onBlock = {
+                    val n = addresses.firstOrNull() ?: key
+                    Hub.orbit.setSpam(n, true); scamClosed = true
+                    Hub.banner.value = if (Hub.contacts.setBlocked(n, true)) "Blocked" else "Marked as spam. Make Orbit your default phone app to block numbers too."
+                })
                 LaunchedEffect(searching, picked.isNotEmpty()) { if (searching || picked.isNotEmpty()) tray.close() }
                 if (searching) ChatSearch(msgs, onOpen = { m -> searching = false; scrollTo(m.key) }, onClose = { searching = false })
                 LaunchedEffect(data) {
@@ -650,6 +662,10 @@ fun ChatScreen(key: String, onBack: () -> Unit = { Nav.back() }) {
                     }
                 }
 
+                UndoBar(queue.filter { it.key == key }) { q ->
+                    if (com.yatesv.contacthub.engine.SendQueue.undo(q.id)) { text = if (text.isBlank()) q.body else q.body + "\n" + text; runCatching { focus.requestFocus() } }
+                    else Hub.banner.value = "Too late, it's already sending"
+                }
                 // @mention suggestions in groups
                 val mentionQuery = Regex("@(\\w*)$").find(text)?.groupValues?.get(1)
                 if (isGroup && mentionQuery != null) {
@@ -775,6 +791,8 @@ fun ChatScreen(key: String, onBack: () -> Unit = { Nav.back() }) {
                 add("See it in Google Messages" to { selected = null; com.yatesv.contacthub.data.IncomingMedia.openInMessages(ctx, key) })
             if (!m.key.startsWith("q:")) add("Reply" to { selected = null; replyTo = m; runCatching { focus.requestFocus() } })
             add("Forward" to { selected = null; forwardThese = listOf(m) })
+            if (!m.key.startsWith("q:")) add("Remind me" to { selected = null; remindFor = m })
+            com.yatesv.contacthub.data.Plans.find(m.body, m.date)?.let { p -> add("Add ${planLabel(p)} to calendar" to { selected = null; addToCalendar(ctx, p, m.body, name) }) }
             add("Details" to { selected = null; detailsFor = m })
             add("Select" to { selected = null; picked = setOf(m.key) })
             add("Delete" to { selected = null; deleteThese = listOf(m) })
@@ -802,6 +820,11 @@ fun ChatScreen(key: String, onBack: () -> Unit = { Nav.back() }) {
         }
     }
     phoneTap?.let { n -> PhoneActions(n) { phoneTap = null } }
+    remindFor?.let { m -> RemindDialog("Remind me about this", { remindFor = null }) { at ->
+        remindFor = null
+        com.yatesv.contacthub.engine.Reminders.add(ctx, com.yatesv.contacthub.data.Reminder((at / 1000).toInt() xor m.key.hashCode(), at, key, call = false, m.body.take(300), m.key, m.date))
+        scope.launch { snack.showSnackbar("I'll remind you ${fullTime(at)}") }
+    } }
     forwardThese?.let { list ->
         ForwardDialog(onDismiss = { forwardThese = null }) { target ->
             forwardThese = null
@@ -1027,6 +1050,8 @@ internal fun Bubble(
                         if (url != null) LinkPreviewCard(url, fg)
                     }
                 }
+                val plan = remember(m.key, m.body) { if (m.key.startsWith("q:") || System.currentTimeMillis() - m.date > 14 * 86_400_000L) null else com.yatesv.contacthub.data.Plans.find(m.body, m.date) }
+                if (plan != null) TextButton({ addToCalendar(ctx, plan, m.body, InboxData.nameFor(Hub.openConv, com.yatesv.contacthub.engine.Sender.addressesOf(Hub.openConv), null, null)) }, Modifier.padding(start = 6.dp)) { Text("📅 ${planLabel(plan)}", color = fg, fontWeight = FontWeight.SemiBold) }
                 if (otp != null) TextButton({ copy(ctx, otp) }, Modifier.padding(start = 6.dp)) { Text("Copy code $otp", color = fg, fontWeight = FontWeight.SemiBold) }
             }
             // Double-tap burst
@@ -1110,10 +1135,11 @@ fun copy(ctx: Context, s: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ScheduleDialog(onDismiss: () -> Unit, onPickRepeat: (Long, String) -> Unit) {
+/** [pickOnly] = straight to the date and time, for a reminder */
+fun ScheduleDialog(onDismiss: () -> Unit, pickOnly: Boolean = false, onPickRepeat: (Long, String) -> Unit) {
     var repeat by remember { mutableStateOf("") }
     val onPick: (Long) -> Unit = { onPickRepeat(it, repeat) }
-    var custom by remember { mutableStateOf(false) }
+    var custom by remember { mutableStateOf(pickOnly) }
     var pickedDay by remember { mutableStateOf<Long?>(null) }
     fun at(daysAhead: Int, hour: Int, min: Int = 0) = Calendar.getInstance().apply {
         add(Calendar.DAY_OF_YEAR, daysAhead); set(Calendar.HOUR_OF_DAY, hour); set(Calendar.MINUTE, min); set(Calendar.SECOND, 0)
